@@ -8,3 +8,4 @@ from . import joc_passaport
 from . import joc_llibre
 from . import joc_lectura
 from . import joc_ressenya
+from . import joc_auth_token

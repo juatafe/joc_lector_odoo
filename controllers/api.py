@@ -562,3 +562,179 @@ class JocLectorApiController(http.Controller):
             "passaport": self._serialize_passaport(passaport_despres),
             "passaport_conservat": bool(passaport_abans and passaport_despres and passaport_abans.id == passaport_despres.id),
         })
+
+    def _get_bearer_token(self):
+        auth_header = request.httprequest.headers.get("Authorization") or ""
+        auth_header = auth_header.strip()
+
+        if not auth_header.lower().startswith("bearer "):
+            return None
+
+        return auth_header.split(" ", 1)[1].strip()
+
+    def _find_alumne_by_token(self):
+        raw_token = self._get_bearer_token()
+        if not raw_token:
+            return None, None, None
+
+        alumne, token = request.env["joc.lector.auth.token"].sudo().authenticate_raw_token(raw_token)
+
+        if not alumne:
+            return None, None, self._error(
+                "Token invàlid o caducat.",
+                status=401,
+                code="invalid_token",
+            )
+
+        return alumne, token, None
+
+    def _find_alumne_by_app_uid(self):
+        """Busca l'alumne.
+
+        Prioritat:
+        1. Authorization: Bearer <token>
+        2. app_uid com a mecanisme provisional de transició
+        """
+        alumne, token, error = self._find_alumne_by_token()
+        if error:
+            return None, error
+
+        if alumne:
+            return alumne, None
+
+        app_uid = self._param("app_uid")
+        if not app_uid:
+            return None, self._error(
+                "Falta autenticació. Usa Authorization: Bearer <token> o app_uid provisional.",
+                status=401,
+                code="missing_auth",
+            )
+
+        alumne = request.env["joc.lector.alumne"].sudo().search([
+            ("app_uid", "=", app_uid),
+            ("active", "=", True),
+        ], limit=1)
+
+        if not alumne:
+            return None, self._error(
+                "No s'ha trobat cap alumne amb eixe app_uid.",
+                status=404,
+                code="student_not_found",
+            )
+
+        return alumne, None
+
+    def _serialize_classe(self, classe, include_access_code=False):
+        if not classe:
+            return None
+
+        data = {
+            "id": classe.id,
+            "name": classe.name,
+            "curs_academic": classe.curs_academic,
+            "centre": {
+                "id": classe.centre_id.id,
+                "name": classe.centre_id.name,
+                "code": classe.centre_id.code,
+            } if classe.centre_id else None,
+        }
+
+        if include_access_code:
+            data["access_code"] = classe.access_code
+
+        return data
+
+    def _serialize_alumne(self, alumne, include_app_uid=False):
+        data = {
+            "id": alumne.id,
+            "name": alumne.name,
+            "current_classe": self._serialize_classe(alumne.current_classe_id),
+        }
+
+        if include_app_uid:
+            data["app_uid"] = alumne.app_uid
+
+        return data
+
+    def _serialize_token(self, raw_token, token):
+        return {
+            "access_token": raw_token,
+            "token_type": "Bearer",
+            "expires_at": token.date_expires,
+            "device_name": token.device_name,
+            "hint": token.token_hint,
+        }
+
+    @http.route(
+        "/api/joc/auth/login",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        cors="*",
+    )
+    def auth_login(self, **kwargs):
+        app_uid = self._param("app_uid")
+        if not app_uid:
+            return self._error(
+                "Falta app_uid per iniciar sessió.",
+                status=400,
+                code="missing_app_uid",
+            )
+
+        alumne = request.env["joc.lector.alumne"].sudo().search([
+            ("app_uid", "=", app_uid),
+            ("active", "=", True),
+        ], limit=1)
+
+        if not alumne:
+            return self._error(
+                "No s'ha trobat cap alumne amb eixe app_uid.",
+                status=404,
+                code="student_not_found",
+            )
+
+        device_name = self._param("device_name", "Dispositiu")
+        raw_token, token = request.env["joc.lector.auth.token"].sudo().create_for_alumne(
+            alumne,
+            device_name=device_name,
+        )
+
+        passaport = request.env["joc.lector.passaport"].sudo().search([
+            ("alumne_id", "=", alumne.id),
+        ], limit=1)
+
+        return self._json_response({
+            "ok": True,
+            "message": "Sessió iniciada correctament.",
+            "alumne": self._serialize_alumne(alumne),
+            "passaport": self._serialize_passaport(passaport),
+            "token": self._serialize_token(raw_token, token),
+        })
+
+    @http.route(
+        "/api/joc/auth/logout",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        cors="*",
+    )
+    def auth_logout(self, **kwargs):
+        alumne, token, error = self._find_alumne_by_token()
+        if error:
+            return error
+
+        if not token:
+            return self._error(
+                "Falta Authorization: Bearer <token>.",
+                status=401,
+                code="missing_token",
+            )
+
+        token.sudo().write({"active": False})
+
+        return self._json_response({
+            "ok": True,
+            "message": "Sessió tancada correctament.",
+        })
