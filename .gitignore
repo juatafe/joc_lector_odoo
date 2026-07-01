@@ -3,7 +3,6 @@ __pycache__/
 *.pyc
 *.pyo
 
-# Odoo / local
+# Local / Odoo
 *.log
-*.pot
 .DS_Store

@@ -4,8 +4,14 @@ access_joc_lector_classe_professor,joc.lector.classe professor,model_joc_lector_
 access_joc_lector_alumne_professor,joc.lector.alumne professor,model_joc_lector_alumne,joc_lector.group_joc_lector_professor,1,1,1,0
 access_joc_lector_matricula_professor,joc.lector.matricula professor,model_joc_lector_matricula,joc_lector.group_joc_lector_professor,1,1,1,0
 access_joc_lector_passaport_professor,joc.lector.passaport professor,model_joc_lector_passaport,joc_lector.group_joc_lector_professor,1,1,1,0
+access_joc_lector_llibre_professor,joc.lector.llibre professor,model_joc_lector_llibre,joc_lector.group_joc_lector_professor,1,1,1,0
+access_joc_lector_lectura_professor,joc.lector.lectura professor,model_joc_lector_lectura,joc_lector.group_joc_lector_professor,1,1,1,0
+access_joc_lector_ressenya_professor,joc.lector.ressenya professor,model_joc_lector_ressenya,joc_lector.group_joc_lector_professor,1,1,1,0
 access_joc_lector_centre_admin,joc.lector.centre admin,model_joc_lector_centre,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_classe_admin,joc.lector.classe admin,model_joc_lector_classe,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_alumne_admin,joc.lector.alumne admin,model_joc_lector_alumne,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_matricula_admin,joc.lector.matricula admin,model_joc_lector_matricula,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_passaport_admin,joc.lector.passaport admin,model_joc_lector_passaport,joc_lector.group_joc_lector_admin,1,1,1,1
+access_joc_lector_llibre_admin,joc.lector.llibre admin,model_joc_lector_llibre,joc_lector.group_joc_lector_admin,1,1,1,1
+access_joc_lector_lectura_admin,joc.lector.lectura admin,model_joc_lector_lectura,joc_lector.group_joc_lector_admin,1,1,1,1
+access_joc_lector_ressenya_admin,joc.lector.ressenya admin,model_joc_lector_ressenya,joc_lector.group_joc_lector_admin,1,1,1,1
