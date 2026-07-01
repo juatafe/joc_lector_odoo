@@ -738,3 +738,92 @@ class JocLectorApiController(http.Controller):
             "ok": True,
             "message": "Sessió tancada correctament.",
         })
+
+    @http.route(
+        "/api/joc/alumne/crear",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        cors="*",
+    )
+    def alumne_crear(self, **kwargs):
+        name = self._param("name")
+        access_code = self._param("access_code")
+        device_name = self._param("device_name", "Dispositiu")
+
+        if not name or not str(name).strip():
+            return self._error(
+                "El nom visible de l'alumne és obligatori.",
+                status=400,
+                code="missing_student_name",
+            )
+
+        if not access_code or not str(access_code).strip():
+            return self._error(
+                "El codi de classe és obligatori.",
+                status=400,
+                code="missing_access_code",
+            )
+
+        name = str(name).strip()
+        access_code = str(access_code).strip().upper()
+
+        if len(name) < 2:
+            return self._error(
+                "El nom visible ha de tindre almenys 2 caràcters.",
+                status=400,
+                code="invalid_student_name",
+            )
+
+        if len(name) > 80:
+            return self._error(
+                "El nom visible és massa llarg.",
+                status=400,
+                code="student_name_too_long",
+            )
+
+        classe = request.env["joc.lector.classe"].sudo().search([
+            ("access_code", "=", access_code),
+            ("active", "=", True),
+        ], limit=1)
+
+        if not classe:
+            return self._error(
+                "No s'ha trobat cap classe activa amb eixe codi.",
+                status=404,
+                code="class_not_found",
+            )
+
+        alumne = request.env["joc.lector.alumne"].sudo().create({
+            "name": name,
+        })
+
+        matricula = request.env["joc.lector.matricula"].sudo().create({
+            "alumne_id": alumne.id,
+            "classe_id": classe.id,
+        })
+
+        passaport = request.env["joc.lector.passaport"].sudo().search([
+            ("alumne_id", "=", alumne.id),
+        ], limit=1)
+
+        raw_token, token = request.env["joc.lector.auth.token"].sudo().create_for_alumne(
+            alumne,
+            device_name=device_name,
+        )
+
+        return self._json_response({
+            "ok": True,
+            "message": "Alumne creat correctament.",
+            "alumne": self._serialize_alumne(alumne),
+            "classe": self._serialize_classe(classe),
+            "matricula": {
+                "id": matricula.id,
+                "state": matricula.state,
+                "date_start": matricula.date_start,
+                "date_end": matricula.date_end,
+            },
+            "passaport": self._serialize_passaport(passaport),
+            "token": self._serialize_token(raw_token, token),
+        }, status=201)
