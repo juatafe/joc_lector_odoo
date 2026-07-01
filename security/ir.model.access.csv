@@ -16,3 +16,4 @@ access_joc_lector_llibre_admin,joc.lector.llibre admin,model_joc_lector_llibre,j
 access_joc_lector_lectura_admin,joc.lector.lectura admin,model_joc_lector_lectura,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_ressenya_admin,joc.lector.ressenya admin,model_joc_lector_ressenya,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_auth_token_admin,joc.lector.auth.token admin,model_joc_lector_auth_token,joc_lector.group_joc_lector_admin,1,1,1,1
+access_joc_lector_recovery_code_admin,joc.lector.recovery.code admin,model_joc_lector_recovery_code,joc_lector.group_joc_lector_admin,1,1,1,1

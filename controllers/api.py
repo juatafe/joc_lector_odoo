@@ -827,3 +827,216 @@ class JocLectorApiController(http.Controller):
             "passaport": self._serialize_passaport(passaport),
             "token": self._serialize_token(raw_token, token),
         }, status=201)
+
+    def _is_recovery_debug_enabled(self):
+        value = request.env["ir.config_parameter"].sudo().get_param(
+            "joc_lector.recovery_debug",
+            default="0",
+        )
+        return str(value).strip().lower() in ("1", "true", "yes", "si", "sí", "on")
+
+    def _send_recovery_email(self, email_to, alumne, classe, raw_code):
+        subject = "Codi de recuperació del Joc Lector"
+
+        body_html = f"""
+        <p>Hola,</p>
+        <p>Has sol·licitat recuperar l'accés al <strong>Joc Lector</strong>.</p>
+        <p>El teu codi de recuperació és:</p>
+        <h2 style="letter-spacing: 4px;">{raw_code}</h2>
+        <p>Este codi caduca en 15 minuts.</p>
+        <p>Perfil: <strong>{alumne.name}</strong></p>
+        <p>Classe: <strong>{classe.name}</strong> — {classe.curs_academic}</p>
+        <p>Si no ho has demanat tu, pots ignorar este missatge.</p>
+        """
+
+        mail = request.env["mail.mail"].sudo().create({
+            "subject": subject,
+            "email_to": email_to,
+            "body_html": body_html,
+            "auto_delete": True,
+        })
+
+        mail.sudo().send()
+
+        return True
+
+    @http.route(
+        "/api/joc/recuperacio/solicitar",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        cors="*",
+    )
+    def recuperacio_solicitar(self, **kwargs):
+        name = self._param("name")
+        access_code = self._param("access_code")
+        email = self._param("email")
+        device_name = self._param("device_name", "Dispositiu recuperació")
+
+        if not name or not str(name).strip():
+            return self._error(
+                "Cal indicar el nom visible de l'alumne.",
+                status=400,
+                code="missing_student_name",
+            )
+
+        if not access_code or not str(access_code).strip():
+            return self._error(
+                "Cal indicar el codi de classe.",
+                status=400,
+                code="missing_access_code",
+            )
+
+        if not email or not str(email).strip():
+            return self._error(
+                "Cal indicar un email temporal per rebre el codi.",
+                status=400,
+                code="missing_email",
+            )
+
+        name = str(name).strip()
+        access_code = str(access_code).strip().upper()
+        email = str(email).strip()
+
+        if "@" not in email or "." not in email:
+            return self._error(
+                "L'email no sembla vàlid.",
+                status=400,
+                code="invalid_email",
+            )
+
+        classe = request.env["joc.lector.classe"].sudo().search([
+            ("access_code", "=", access_code),
+            ("active", "=", True),
+        ], limit=1)
+
+        if not classe:
+            return self._error(
+                "No s'ha trobat cap classe activa amb eixe codi.",
+                status=404,
+                code="class_not_found",
+            )
+
+        alumnes = request.env["joc.lector.alumne"].sudo().search([
+            ("name", "=ilike", name),
+            ("current_classe_id", "=", classe.id),
+            ("active", "=", True),
+        ])
+
+        if not alumnes:
+            return self._error(
+                "No s'ha trobat cap alumne actiu amb eixe nom en eixa classe.",
+                status=404,
+                code="student_not_found",
+            )
+
+        if len(alumnes) > 1:
+            return self._error(
+                "Hi ha més d'un alumne amb eixe nom en la classe. Cal que el professor revise els perfils.",
+                status=409,
+                code="ambiguous_student",
+            )
+
+        alumne = alumnes[0]
+
+        raw_code, recovery = request.env["joc.lector.recovery.code"].sudo().create_for_alumne(
+            alumne,
+            device_name=device_name,
+            minutes=15,
+        )
+
+        try:
+            self._send_recovery_email(email, alumne, classe, raw_code)
+        except Exception:
+            return self._error(
+                "No s'ha pogut enviar el correu de recuperació. Revisa la configuració de correu d'Odoo.",
+                status=500,
+                code="email_send_failed",
+            )
+
+        response = {
+            "ok": True,
+            "message": "S'ha enviat un codi de recuperació a l'email indicat.",
+            "recovery_id": recovery.id,
+            "expires_at": recovery.date_expires,
+            "code_hint": recovery.code_hint,
+        }
+
+        if self._is_recovery_debug_enabled():
+            response["debug_code"] = raw_code
+
+        return self._json_response(response)
+
+    @http.route(
+        "/api/joc/recuperacio/validar",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        cors="*",
+    )
+    def recuperacio_validar(self, **kwargs):
+        recovery_id = self._get_int_param("recovery_id")
+        code = self._param("code")
+        device_name = self._param("device_name", "Dispositiu recuperat")
+
+        if not recovery_id:
+            return self._error(
+                "Cal indicar recovery_id.",
+                status=400,
+                code="missing_recovery_id",
+            )
+
+        if not code or not str(code).strip():
+            return self._error(
+                "Cal indicar el codi de recuperació.",
+                status=400,
+                code="missing_code",
+            )
+
+        recovery = request.env["joc.lector.recovery.code"].sudo().search([
+            ("id", "=", recovery_id),
+        ], limit=1)
+
+        if not recovery:
+            return self._error(
+                "No s'ha trobat la sol·licitud de recuperació.",
+                status=404,
+                code="recovery_not_found",
+            )
+
+        valid, reason = recovery.validate_code(code)
+
+        if not valid:
+            messages = {
+                "used_or_inactive": "El codi ja s'ha utilitzat o està inactiu.",
+                "expired": "El codi ha caducat.",
+                "too_many_attempts": "S'han superat els intents permesos.",
+                "invalid_code": "El codi no és correcte.",
+            }
+
+            return self._error(
+                messages.get(reason, "El codi no és vàlid."),
+                status=400,
+                code=reason,
+            )
+
+        alumne = recovery.alumne_id
+
+        raw_token, token = request.env["joc.lector.auth.token"].sudo().create_for_alumne(
+            alumne,
+            device_name=device_name,
+        )
+
+        passaport = request.env["joc.lector.passaport"].sudo().search([
+            ("alumne_id", "=", alumne.id),
+        ], limit=1)
+
+        return self._json_response({
+            "ok": True,
+            "message": "Accés recuperat correctament.",
+            "alumne": self._serialize_alumne(alumne),
+            "passaport": self._serialize_passaport(passaport),
+            "token": self._serialize_token(raw_token, token),
+        })
