@@ -278,3 +278,287 @@ class JocLectorApiController(http.Controller):
             "count": len(ressenyes),
             "ressenyes": [self._serialize_ressenya(ressenya) for ressenya in ressenyes],
         })
+
+    def _get_int_param(self, name, default=None):
+        value = self._param(name, default)
+        if value in (None, "", False):
+            return default
+        try:
+            return int(value)
+        except Exception:
+            return default
+
+    def _get_bool_param(self, name, default=False):
+        value = self._param(name, default)
+
+        if isinstance(value, bool):
+            return value
+
+        if value in (None, ""):
+            return default
+
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "si", "sí", "on")
+
+        return bool(value)
+
+    def _find_llibre(self):
+        llibre_id = self._get_int_param("llibre_id")
+        if not llibre_id:
+            return None, self._error("Falta el paràmetre llibre_id.", status=400, code="missing_book_id")
+
+        llibre = request.env["joc.lector.llibre"].sudo().search([
+            ("id", "=", llibre_id),
+            ("active", "=", True),
+        ], limit=1)
+
+        if not llibre:
+            return None, self._error("No s'ha trobat cap llibre amb eixe identificador.", status=404, code="book_not_found")
+
+        return llibre, None
+
+    def _find_lectura_for_alumne(self, alumne):
+        lectura_id = self._get_int_param("lectura_id")
+        if not lectura_id:
+            return None, self._error("Falta el paràmetre lectura_id.", status=400, code="missing_reading_id")
+
+        lectura = request.env["joc.lector.lectura"].sudo().search([
+            ("id", "=", lectura_id),
+            ("alumne_id", "=", alumne.id),
+        ], limit=1)
+
+        if not lectura:
+            return None, self._error("No s'ha trobat cap lectura d'eixe alumne amb eixe identificador.", status=404, code="reading_not_found")
+
+        return lectura, None
+
+    @http.route(
+        "/api/joc/lectura/crear",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        cors="*",
+    )
+    def lectura_crear(self, **kwargs):
+        alumne, error = self._find_alumne_by_app_uid()
+        if error:
+            return error
+
+        llibre, error = self._find_llibre()
+        if error:
+            return error
+
+        state = self._param("state", "reading")
+        if state not in ("pending", "reading", "finished", "abandoned"):
+            return self._error("L'estat de la lectura no és vàlid.", status=400, code="invalid_reading_state")
+
+        punts_obtinguts = self._get_int_param("punts_obtinguts", 10)
+        if punts_obtinguts < 0:
+            return self._error("Els punts obtinguts no poden ser negatius.", status=400, code="invalid_points")
+
+        lectura = request.env["joc.lector.lectura"].sudo().create({
+            "alumne_id": alumne.id,
+            "llibre_id": llibre.id,
+            "classe_id": alumne.current_classe_id.id if alumne.current_classe_id else False,
+            "state": state,
+            "punts_obtinguts": punts_obtinguts,
+        })
+
+        passaport = request.env["joc.lector.passaport"].sudo().search([
+            ("alumne_id", "=", alumne.id)
+        ], limit=1)
+
+        return self._json_response({
+            "ok": True,
+            "message": "Lectura creada correctament.",
+            "lectura": self._serialize_lectura(lectura),
+            "passaport": self._serialize_passaport(passaport),
+        })
+
+    @http.route(
+        "/api/joc/lectura/acabar",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        cors="*",
+    )
+    def lectura_acabar(self, **kwargs):
+        alumne, error = self._find_alumne_by_app_uid()
+        if error:
+            return error
+
+        lectura, error = self._find_lectura_for_alumne(alumne)
+        if error:
+            return error
+
+        if lectura.state == "finished" and lectura.points_applied:
+            passaport = request.env["joc.lector.passaport"].sudo().search([
+                ("alumne_id", "=", alumne.id)
+            ], limit=1)
+
+            return self._json_response({
+                "ok": True,
+                "message": "La lectura ja estava acabada.",
+                "lectura": self._serialize_lectura(lectura),
+                "passaport": self._serialize_passaport(passaport),
+            })
+
+        vals = {"state": "finished"}
+
+        punts_obtinguts = self._get_int_param("punts_obtinguts", None)
+        if punts_obtinguts is not None:
+            if punts_obtinguts < 0:
+                return self._error("Els punts obtinguts no poden ser negatius.", status=400, code="invalid_points")
+            vals["punts_obtinguts"] = punts_obtinguts
+
+        lectura.write(vals)
+
+        passaport = request.env["joc.lector.passaport"].sudo().search([
+            ("alumne_id", "=", alumne.id)
+        ], limit=1)
+
+        return self._json_response({
+            "ok": True,
+            "message": "Lectura acabada correctament.",
+            "lectura": self._serialize_lectura(lectura),
+            "passaport": self._serialize_passaport(passaport),
+        })
+
+    @http.route(
+        "/api/joc/ressenya/crear",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        cors="*",
+    )
+    def ressenya_crear(self, **kwargs):
+        alumne, error = self._find_alumne_by_app_uid()
+        if error:
+            return error
+
+        lectura_id = self._get_int_param("lectura_id")
+        llibre_id = self._get_int_param("llibre_id")
+
+        lectura = None
+        llibre = None
+
+        if lectura_id:
+            lectura = request.env["joc.lector.lectura"].sudo().search([
+                ("id", "=", lectura_id),
+                ("alumne_id", "=", alumne.id),
+            ], limit=1)
+
+            if not lectura:
+                return self._error("No s'ha trobat la lectura indicada per a eixe alumne.", status=404, code="reading_not_found")
+
+            llibre = lectura.llibre_id
+
+        elif llibre_id:
+            llibre = request.env["joc.lector.llibre"].sudo().search([
+                ("id", "=", llibre_id),
+                ("active", "=", True),
+            ], limit=1)
+
+            if not llibre:
+                return self._error("No s'ha trobat el llibre indicat.", status=404, code="book_not_found")
+
+        else:
+            return self._error("Cal indicar lectura_id o llibre_id.", status=400, code="missing_book_or_reading")
+
+        text = self._param("text", "")
+        if not text or not str(text).strip():
+            return self._error("El text de la ressenya no pot estar buit.", status=400, code="empty_review")
+
+        valoracio = self._get_int_param("valoracio", 5)
+        if valoracio < 1 or valoracio > 5:
+            return self._error("La valoració ha d'estar entre 1 i 5.", status=400, code="invalid_rating")
+
+        publicable = self._get_bool_param("publicable", False)
+
+        vals = {
+            "alumne_id": alumne.id,
+            "llibre_id": llibre.id,
+            "lectura_id": lectura.id if lectura else False,
+            "classe_id": lectura.classe_id.id if lectura and lectura.classe_id else alumne.current_classe_id.id if alumne.current_classe_id else False,
+            "text": str(text).strip(),
+            "valoracio": valoracio,
+            "publicable": publicable,
+            "aprovada": False,
+        }
+
+        ressenya = request.env["joc.lector.ressenya"].sudo().create(vals)
+
+        return self._json_response({
+            "ok": True,
+            "message": "Ressenya creada correctament. Queda pendent d'aprovació.",
+            "ressenya": self._serialize_ressenya(ressenya),
+        })
+
+    @http.route(
+        "/api/joc/classe/entrar",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        cors="*",
+    )
+    def classe_entrar(self, **kwargs):
+        alumne, error = self._find_alumne_by_app_uid()
+        if error:
+            return error
+
+        access_code = self._param("access_code")
+        if not access_code:
+            return self._error("Falta el codi de classe.", status=400, code="missing_access_code")
+
+        access_code = str(access_code).strip().upper()
+
+        classe = request.env["joc.lector.classe"].sudo().search([
+            ("access_code", "=", access_code),
+            ("active", "=", True),
+        ], limit=1)
+
+        if not classe:
+            return self._error("No s'ha trobat cap classe activa amb eixe codi.", status=404, code="class_not_found")
+
+        passaport_abans = request.env["joc.lector.passaport"].sudo().search([
+            ("alumne_id", "=", alumne.id)
+        ], limit=1)
+
+        if alumne.current_classe_id and alumne.current_classe_id.id == classe.id:
+            return self._json_response({
+                "ok": True,
+                "message": "L'alumne ja està en esta classe.",
+                "migrated": False,
+                "alumne": self._serialize_alumne(alumne),
+                "classe": self._serialize_classe(classe),
+                "passaport": self._serialize_passaport(passaport_abans),
+            })
+
+        matricula = request.env["joc.lector.matricula"].sudo().create({
+            "alumne_id": alumne.id,
+            "classe_id": classe.id,
+        })
+
+        passaport_despres = request.env["joc.lector.passaport"].sudo().search([
+            ("alumne_id", "=", alumne.id)
+        ], limit=1)
+
+        return self._json_response({
+            "ok": True,
+            "message": "Alumne incorporat a la nova classe conservant el passaport lector.",
+            "migrated": True,
+            "alumne": self._serialize_alumne(alumne),
+            "classe": self._serialize_classe(classe),
+            "matricula": {
+                "id": matricula.id,
+                "state": matricula.state,
+                "date_start": matricula.date_start,
+                "date_end": matricula.date_end,
+            },
+            "passaport": self._serialize_passaport(passaport_despres),
+            "passaport_conservat": bool(passaport_abans and passaport_despres and passaport_abans.id == passaport_despres.id),
+        })
