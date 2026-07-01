@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <template id="public_layout" name="Joc Lector Public Layout">
+        <t t-call="website.layout">
+            <div id="wrap" class="oe_structure">
+                <section class="container py-4">
+                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
+                        <div>
+                            <h1 class="mb-1">
+                                <a href="/lectures" class="text-decoration-none text-reset">Joc Lector</a>
+                            </h1>
+                            <p class="text-muted mb-0">Llibres, lectures i ressenyes del projecte lector.</p>
+                        </div>
+                        <nav class="d-flex flex-wrap gap-2">
+                            <a class="btn btn-outline-primary btn-sm" href="/lectures">Inici</a>
+                            <a class="btn btn-outline-primary btn-sm" href="/lectures/llibres">Llibres</a>
+                            <a class="btn btn-outline-primary btn-sm" href="/lectures/top">Top lectures</a>
+                        </nav>
+                    </div>
+
+                    <t t-out="0"/>
+                </section>
+            </div>
+        </t>
+    </template>
+
+    <template id="public_home" name="Joc Lector - Inici">
+        <t t-call="joc_lector.public_layout">
+            <section class="p-4 p-md-5 bg-light rounded-3 mb-4">
+                <h2 class="display-6 mb-3">Passaports lectors en marxa</h2>
+                <p class="lead mb-0">
+                    Un espai públic per descobrir llibres llegits i ressenyes aprovades,
+                    sempre sense mostrar dades personals de l'alumnat.
+                </p>
+            </section>
+
+            <div class="row g-3 mb-5">
+                <div class="col-12 col-md-4">
+                    <div class="card h-100 shadow-sm">
+                        <div class="card-body text-center">
+                            <div class="display-6" t-esc="stats.get('llibres', 0)"/>
+                            <div class="text-muted">llibres</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-md-4">
+                    <div class="card h-100 shadow-sm">
+                        <div class="card-body text-center">
+                            <div class="display-6" t-esc="stats.get('lectures', 0)"/>
+                            <div class="text-muted">lectures acabades</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-md-4">
+                    <div class="card h-100 shadow-sm">
+                        <div class="card-body text-center">
+                            <div class="display-6" t-esc="stats.get('ressenyes', 0)"/>
+                            <div class="text-muted">ressenyes publicades</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h3 class="mb-0">Llibres destacats</h3>
+                <a href="/lectures/llibres" class="btn btn-link">vore tots</a>
+            </div>
+
+            <div class="row g-3 mb-5">
+                <t t-if="llibres_destacats">
+                    <t t-foreach="llibres_destacats" t-as="llibre">
+                        <div class="col-12 col-md-6 col-lg-4">
+                            <t t-call="joc_lector.public_book_card"/>
+                        </div>
+                    </t>
+                </t>
+                <t t-else="">
+                    <p class="text-muted">Encara no hi ha llibres publicats.</p>
+                </t>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h3 class="mb-0">Ressenyes recents</h3>
+            </div>
+
+            <div class="row g-3">
+                <t t-if="ressenyes_recents">
+                    <t t-foreach="ressenyes_recents" t-as="ressenya">
+                        <div class="col-12 col-lg-6">
+                            <t t-call="joc_lector.public_review_card"/>
+                        </div>
+                    </t>
+                </t>
+                <t t-else="">
+                    <p class="text-muted">Encara no hi ha ressenyes aprovades.</p>
+                </t>
+            </div>
+        </t>
+    </template>
+
+    <template id="public_llibres" name="Joc Lector - Llibres">
+        <t t-call="joc_lector.public_layout">
+            <div class="d-flex flex-column flex-md-row justify-content-between gap-3 mb-4">
+                <h2 class="mb-0">Llibres</h2>
+                <form method="get" action="/lectures/llibres" class="d-flex gap-2">
+                    <input type="search" name="q" class="form-control" placeholder="Buscar llibre, autor o categoria" t-att-value="q"/>
+                    <button class="btn btn-primary" type="submit">Buscar</button>
+                </form>
+            </div>
+
+            <t t-if="q">
+                <p class="text-muted">Resultats per a: <strong t-esc="q"/></p>
+            </t>
+
+            <div class="row g-3">
+                <t t-if="llibres">
+                    <t t-foreach="llibres" t-as="llibre">
+                        <div class="col-12 col-md-6 col-lg-4">
+                            <t t-call="joc_lector.public_book_card"/>
+                        </div>
+                    </t>
+                </t>
+                <t t-else="">
+                    <p class="text-muted">No s'han trobat llibres.</p>
+                </t>
+            </div>
+        </t>
+    </template>
+
+    <template id="public_top" name="Joc Lector - Top">
+        <t t-call="joc_lector.public_layout">
+            <h2 class="mb-4">Top lectures</h2>
+
+            <div class="row g-4">
+                <div class="col-12 col-lg-6">
+                    <h3 class="h4 mb-3">Més llegits</h3>
+                    <div class="list-group">
+                        <t t-foreach="llibres_mes_llegits" t-as="llibre">
+                            <a t-att-href="'/lectures/llibre/%s' % llibre.slug" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                <span>
+                                    <strong t-esc="llibre.name"/>
+                                    <small class="d-block text-muted" t-esc="llibre.autor or ''"/>
+                                </span>
+                                <span class="badge bg-primary rounded-pill">
+                                    <t t-esc="llibre.lectura_count"/> lectures
+                                </span>
+                            </a>
+                        </t>
+                    </div>
+                </div>
+
+                <div class="col-12 col-lg-6">
+                    <h3 class="h4 mb-3">Més valorats</h3>
+                    <div class="list-group">
+                        <t t-foreach="llibres_mes_valorats" t-as="llibre">
+                            <a t-att-href="'/lectures/llibre/%s' % llibre.slug" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                <span>
+                                    <strong t-esc="llibre.name"/>
+                                    <small class="d-block text-muted" t-esc="llibre.autor or ''"/>
+                                </span>
+                                <span class="badge bg-success rounded-pill">
+                                    <t t-esc="'%.1f' % llibre.valoracio_mitjana"/> / 5
+                                </span>
+                            </a>
+                        </t>
+                    </div>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <template id="public_llibre_detail" name="Joc Lector - Detall llibre">
+        <t t-call="joc_lector.public_layout">
+            <div class="row g-4 mb-5">
+                <div class="col-12 col-md-4">
+                    <t t-if="llibre.portada_1920">
+                        <img t-att-src="'/web/image/joc.lector.llibre/%s/portada_1920' % llibre.id" class="img-fluid rounded shadow-sm" t-att-alt="llibre.name"/>
+                    </t>
+                    <t t-else="">
+                        <div class="bg-light rounded d-flex align-items-center justify-content-center text-muted" style="height: 320px;">
+                            Sense portada
+                        </div>
+                    </t>
+                </div>
+                <div class="col-12 col-md-8">
+                    <h2 t-esc="llibre.name"/>
+                    <p class="lead text-muted" t-esc="llibre.autor or ''"/>
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                        <span class="badge bg-primary">
+                            <t t-esc="llibre.lectura_count"/> lectures
+                        </span>
+                        <span class="badge bg-success">
+                            <t t-esc="'%.1f' % llibre.valoracio_mitjana"/> / 5
+                        </span>
+                        <span t-if="llibre.categoria" class="badge bg-secondary" t-esc="llibre.categoria"/>
+                        <span t-if="llibre.edat_recomanada" class="badge bg-info text-dark" t-esc="llibre.edat_recomanada"/>
+                    </div>
+                    <p t-if="llibre.resum" t-esc="llibre.resum"/>
+                    <p t-if="llibre.isbn" class="text-muted">
+                        ISBN: <span t-esc="llibre.isbn"/>
+                    </p>
+                </div>
+            </div>
+
+            <h3 class="mb-3">Ressenyes aprovades</h3>
+            <div class="row g-3">
+                <t t-if="ressenyes">
+                    <t t-foreach="ressenyes" t-as="ressenya">
+                        <div class="col-12 col-lg-6">
+                            <t t-call="joc_lector.public_review_card"/>
+                        </div>
+                    </t>
+                </t>
+                <t t-else="">
+                    <p class="text-muted">Encara no hi ha ressenyes aprovades per a este llibre.</p>
+                </t>
+            </div>
+        </t>
+    </template>
+
+    <template id="public_ressenya_detail" name="Joc Lector - Detall ressenya">
+        <t t-call="joc_lector.public_layout">
+            <article class="card shadow-sm">
+                <div class="card-body">
+                    <p class="text-muted mb-1">Ressenya de</p>
+                    <h2>
+                        <a t-att-href="'/lectures/llibre/%s' % llibre.slug" t-esc="llibre.name"/>
+                    </h2>
+                    <p class="text-muted" t-esc="llibre.autor or ''"/>
+
+                    <div class="mb-3">
+                        <span class="badge bg-success">
+                            <t t-esc="ressenya.valoracio"/> / 5
+                        </span>
+                        <span t-if="ressenya.curs_academic" class="badge bg-secondary">
+                            Curs <t t-esc="ressenya.curs_academic"/>
+                        </span>
+                    </div>
+
+                    <p class="fs-5" t-esc="ressenya.text"/>
+
+                    <p class="text-muted small mb-0">
+                        Ressenya publicada de manera anonimitzada. No es mostra el nom de l'alumne.
+                    </p>
+                </div>
+            </article>
+        </t>
+    </template>
+
+    <template id="public_book_card" name="Joc Lector Public Book Card">
+        <div class="card h-100 shadow-sm">
+            <t t-if="llibre.portada_1920">
+                <img t-att-src="'/web/image/joc.lector.llibre/%s/portada_1920' % llibre.id" class="card-img-top" style="height: 220px; object-fit: cover;" t-att-alt="llibre.name"/>
+            </t>
+            <div class="card-body">
+                <h4 class="h5">
+                    <a t-att-href="'/lectures/llibre/%s' % llibre.slug" t-esc="llibre.name"/>
+                </h4>
+                <p class="text-muted mb-2" t-esc="llibre.autor or ''"/>
+                <div class="d-flex flex-wrap gap-2">
+                    <span class="badge bg-primary">
+                        <t t-esc="llibre.lectura_count"/> lectures
+                    </span>
+                    <span class="badge bg-success">
+                        <t t-esc="'%.1f' % llibre.valoracio_mitjana"/> / 5
+                    </span>
+                    <span t-if="llibre.categoria" class="badge bg-secondary" t-esc="llibre.categoria"/>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <template id="public_review_card" name="Joc Lector Public Review Card">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <h4 class="h5">
+                    <a t-att-href="'/lectures/ressenya/%s' % ressenya.slug">
+                        <t t-esc="ressenya.llibre_id.name"/>
+                    </a>
+                </h4>
+                <p class="text-muted mb-2" t-esc="ressenya.llibre_id.autor or ''"/>
+                <div class="mb-2">
+                    <span class="badge bg-success">
+                        <t t-esc="ressenya.valoracio"/> / 5
+                    </span>
+                    <span t-if="ressenya.curs_academic" class="badge bg-secondary">
+                        Curs <t t-esc="ressenya.curs_academic"/>
+                    </span>
+                </div>
+                <p t-esc="ressenya.text"/>
+                <p class="text-muted small mb-0">
+                    Ressenya anonimitzada.
+                </p>
+            </div>
+        </div>
+    </template>
+
+</odoo>

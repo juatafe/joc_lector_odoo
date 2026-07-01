@@ -16,7 +16,7 @@ Mòdul per a gestionar:
 - publicació anonimitzada
 - API per a app mòbil
     """,
-    "version": "16.0.1.8.0",
+    "version": "16.0.1.9.0",
     "category": "Education",
     "author": "Juan Bautista Talens Felis",
     "website": "https://provestalens.es",
@@ -38,6 +38,7 @@ Mòdul per a gestionar:
         "views/joc_lectura_views.xml",
         "views/joc_ressenya_views.xml",
         "views/joc_lector_menu.xml",
+        "views/joc_public_templates.xml",
     ],
     "installable": True,
     "application": True,
