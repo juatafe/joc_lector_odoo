@@ -62,7 +62,7 @@ class JocLectorClasse(models.Model):
         ),
     ]
 
-    @api.depends("matricula_ids", "matricula_ids.active")
+    @api.depends("matricula_ids", "matricula_ids.state")
     def _compute_alumne_count(self):
         for record in self:
-            record.alumne_count = len(record.matricula_ids.filtered(lambda m: m.active))
+            record.alumne_count = len(record.matricula_ids.filtered(lambda m: m.state == "active"))

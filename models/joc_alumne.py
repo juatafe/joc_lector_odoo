@@ -56,10 +56,10 @@ class JocLectorAlumne(models.Model):
         ),
     ]
 
-    @api.depends("matricula_ids", "matricula_ids.active", "matricula_ids.classe_id")
+    @api.depends("matricula_ids", "matricula_ids.state", "matricula_ids.classe_id")
     def _compute_current_classe_id(self):
         for alumne in self:
-            matricula = alumne.matricula_ids.filtered(lambda m: m.active)[:1]
+            matricula = alumne.matricula_ids.filtered(lambda m: m.state == "active")[:1]
             alumne.current_classe_id = matricula.classe_id if matricula else False
 
     def _compute_passaport_id(self):

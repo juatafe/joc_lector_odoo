@@ -37,7 +37,16 @@ class JocLectorMatricula(models.Model):
 
     date_end = fields.Date(string="Data de finalització")
 
-    active = fields.Boolean(default=True)
+    state = fields.Selection(
+        [
+            ("active", "Activa"),
+            ("closed", "Tancada"),
+        ],
+        string="Estat",
+        default="active",
+        required=True,
+        index=True,
+    )
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -47,10 +56,10 @@ class JocLectorMatricula(models.Model):
             altres = self.search([
                 ("alumne_id", "=", record.alumne_id.id),
                 ("id", "!=", record.id),
-                ("active", "=", True),
+                ("state", "=", "active"),
             ])
             altres.write({
-                "active": False,
+                "state": "closed",
                 "date_end": fields.Date.context_today(self),
             })
 

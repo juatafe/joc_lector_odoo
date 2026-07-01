@@ -44,7 +44,7 @@
                                     <field name="alumne_id"/>
                                     <field name="date_start"/>
                                     <field name="date_end"/>
-                                    <field name="active"/>
+                                    <field name="state"/>
                                 </tree>
                             </field>
                         </page>
