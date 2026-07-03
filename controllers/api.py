@@ -3,7 +3,11 @@
 import json
 
 from odoo import http
+from odoo.exceptions import ValidationError
 from odoo.http import request, Response
+
+
+JOC_LECTOR_EMAIL_FROM = "Joc Lector <joc-lector@provestalens.es>"
 
 
 class JocLectorApiController(http.Controller):
@@ -538,10 +542,13 @@ class JocLectorApiController(http.Controller):
                 "passaport": self._serialize_passaport(passaport_abans),
             })
 
-        matricula = request.env["joc.lector.matricula"].sudo().create({
-            "alumne_id": alumne.id,
-            "classe_id": classe.id,
-        })
+        try:
+            matricula = request.env["joc.lector.matricula"].sudo().create({
+                "alumne_id": alumne.id,
+                "classe_id": classe.id,
+            })
+        except ValidationError as exc:
+            return self._error(str(exc), status=409, code="class_ratio_too_large")
 
         passaport_despres = request.env["joc.lector.passaport"].sudo().search([
             ("alumne_id", "=", alumne.id)
@@ -648,6 +655,7 @@ class JocLectorApiController(http.Controller):
         data = {
             "id": alumne.id,
             "name": alumne.name,
+            "codi_alumne": alumne.codi_alumne,
             "current_classe": self._serialize_classe(alumne.current_classe_id),
         }
 
@@ -799,10 +807,14 @@ class JocLectorApiController(http.Controller):
             "name": name,
         })
 
-        matricula = request.env["joc.lector.matricula"].sudo().create({
-            "alumne_id": alumne.id,
-            "classe_id": classe.id,
-        })
+        try:
+            matricula = request.env["joc.lector.matricula"].sudo().create({
+                "alumne_id": alumne.id,
+                "classe_id": classe.id,
+            })
+        except ValidationError as exc:
+            alumne.unlink()
+            return self._error(str(exc), status=409, code="class_ratio_too_large")
 
         passaport = request.env["joc.lector.passaport"].sudo().search([
             ("alumne_id", "=", alumne.id),
@@ -851,6 +863,7 @@ class JocLectorApiController(http.Controller):
 
         mail = request.env["mail.mail"].sudo().create({
             "subject": subject,
+            "email_from": JOC_LECTOR_EMAIL_FROM,
             "email_to": email_to,
             "body_html": body_html,
             "auto_delete": True,

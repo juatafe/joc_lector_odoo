@@ -27,6 +27,13 @@
         sequence="20"/>
 
     <menuitem
+        id="menu_joc_lector_repte"
+        name="Reptes"
+        parent="menu_joc_lector_root"
+        action="action_joc_lector_repte"
+        sequence="25"/>
+
+    <menuitem
         id="menu_joc_lector_ressenya"
         name="Ressenyes"
         parent="menu_joc_lector_root"
@@ -55,6 +62,13 @@
         sequence="60"/>
 
     <menuitem
+        id="menu_joc_lector_punts_moviment"
+        name="Moviments de punts"
+        parent="menu_joc_lector_root"
+        action="action_joc_lector_punts_moviment"
+        sequence="70"/>
+
+    <menuitem
         id="menu_joc_lector_config"
         name="Configuració"
         parent="menu_joc_lector_root"
@@ -66,4 +80,25 @@
         parent="menu_joc_lector_config"
         action="action_joc_lector_centre"
         sequence="10"/>
+
+    <menuitem
+        id="menu_joc_lector_professor"
+        name="Professorat"
+        parent="menu_joc_lector_config"
+        action="action_joc_lector_professor"
+        sequence="20"/>
+
+    <menuitem
+        id="menu_joc_lector_professor_solicitud"
+        name="Sol.licituds professorat"
+        parent="menu_joc_lector_config"
+        action="action_joc_lector_professor_solicitud"
+        sequence="30"/>
+
+    <menuitem
+        id="menu_joc_lector_professor_centre"
+        name="Professors per centre"
+        parent="menu_joc_lector_config"
+        action="action_joc_lector_professor_centre"
+        sequence="40"/>
 </odoo>

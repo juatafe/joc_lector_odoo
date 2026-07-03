@@ -8,6 +8,8 @@
                 <field name="name"/>
                 <field name="autor"/>
                 <field name="isbn"/>
+                <field name="idioma"/>
+                <field name="nivell_recomanat"/>
                 <field name="categoria"/>
                 <field name="lectura_count"/>
                 <field name="ressenya_count"/>
@@ -30,6 +32,9 @@
                             <field name="isbn"/>
                             <field name="editorial"/>
                             <field name="any_publicacio"/>
+                            <field name="idioma"/>
+                            <field name="nivell_recomanat"/>
+                            <field name="portada_url"/>
                             <field name="categoria"/>
                             <field name="edat_recomanada"/>
                             <field name="slug" readonly="1"/>

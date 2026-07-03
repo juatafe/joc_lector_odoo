@@ -31,6 +31,14 @@ class JocLectorLectura(models.Model):
         ondelete="restrict",
     )
 
+    centre_id = fields.Many2one(
+        "joc.lector.centre",
+        string="Centre",
+        related="classe_id.centre_id",
+        store=True,
+        readonly=True,
+    )
+
     curs_academic = fields.Char(
         related="classe_id.curs_academic",
         string="Curs acadèmic",
@@ -44,7 +52,21 @@ class JocLectorLectura(models.Model):
         required=True,
     )
 
+    data_inici = fields.Date(
+        string="Data inici",
+        related="date_start",
+        store=True,
+        readonly=False,
+    )
+
     date_end = fields.Date(string="Data de finalització")
+
+    data_fi = fields.Date(
+        string="Data fi",
+        related="date_end",
+        store=True,
+        readonly=False,
+    )
 
     state = fields.Selection(
         [
@@ -59,6 +81,43 @@ class JocLectorLectura(models.Model):
         tracking=True,
         index=True,
     )
+
+    estat = fields.Selection(
+        string="Estat (app)",
+        related="state",
+        store=True,
+        readonly=False,
+    )
+
+    valoracio = fields.Integer(string="Valoració")
+    ressenya = fields.Text(string="Ressenya")
+    evidencia_url = fields.Char(string="Evidència URL")
+    evidencia_text = fields.Text(string="Evidència text")
+    visible_publicament = fields.Boolean(string="Visible públicament", default=False)
+
+    estat_validacio = fields.Selection(
+        [
+            ("pendent", "Pendent"),
+            ("cal_completar", "Cal completar"),
+            ("acceptada", "Acceptada"),
+            ("no_acceptada", "No acceptada"),
+        ],
+        string="Estat validació",
+        default="pendent",
+        required=True,
+        index=True,
+        tracking=True,
+    )
+
+    professor_validador_id = fields.Many2one(
+        "joc.lector.professor",
+        string="Professor validador",
+        ondelete="set null",
+    )
+
+    data_validacio = fields.Datetime(string="Data validació")
+    punts_generats = fields.Integer(string="Punts generats", default=0)
+    client_uid = fields.Char(string="Client UID", index=True, copy=False)
 
     punts_obtinguts = fields.Integer(
         string="Punts obtinguts",
@@ -79,6 +138,14 @@ class JocLectorLectura(models.Model):
         "lectura_id",
         string="Ressenyes",
     )
+
+    _sql_constraints = [
+        (
+            "joc_lector_lectura_client_uid_unique",
+            "unique(client_uid)",
+            "El client_uid de lectura ha de ser únic.",
+        ),
+    ]
 
     @api.onchange("alumne_id")
     def _onchange_alumne_id(self):
@@ -119,6 +186,9 @@ class JocLectorLectura(models.Model):
             if lectura.state != "finished" or lectura.points_applied:
                 continue
 
+            if lectura.estat_validacio != "acceptada":
+                continue
+
             passaport = lectura._get_or_create_passaport()
             punts_nous = passaport.punts + lectura.punts_obtinguts
             nivell_nou = max(1, (punts_nous // 100) + 1)
@@ -134,3 +204,49 @@ class JocLectorLectura(models.Model):
                 vals["date_end"] = today
 
             lectura.with_context(skip_lectura_rewards=True).write(vals)
+
+    def _compute_validation_points(self):
+        self.ensure_one()
+        points = 0
+        if self.state == "finished":
+            points += 30
+        if self.ressenya and str(self.ressenya).strip():
+            points += 20
+        if self.valoracio:
+            points += 5
+        return points
+
+    def action_validar_per_professor(self, professor, decisio, visible_publicament=False, comentari=None):
+        self.ensure_one()
+
+        valid_decisions = {"acceptada", "cal_completar", "no_acceptada"}
+        if decisio not in valid_decisions:
+            raise ValueError("Decisió de validació no vàlida")
+
+        vals = {
+            "estat_validacio": decisio,
+            "professor_validador_id": professor.id if professor else False,
+            "data_validacio": fields.Datetime.now(),
+            "visible_publicament": bool(visible_publicament),
+        }
+
+        if comentari:
+            note = (self.notes or "").strip()
+            if note:
+                note += "\n\n"
+            vals["notes"] = f"{note}{comentari}"
+
+        if decisio == "acceptada":
+            points = self._compute_validation_points()
+            vals["punts_generats"] = points
+            vals["punts_obtinguts"] = points
+            vals["state"] = "finished"
+        else:
+            vals["punts_generats"] = 0
+
+        self.write(vals)
+
+        if decisio == "acceptada":
+            self.env["joc.lector.punts.moviment"].create_from_lectura(self)
+
+        return True

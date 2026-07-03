@@ -20,10 +20,25 @@ class JocLectorLlibre(models.Model):
     _order = "name"
 
     name = fields.Char(string="Títol", required=True, index=True, tracking=True)
+    titol = fields.Char(
+        string="Títol (catàleg)",
+        related="name",
+        store=True,
+        readonly=False,
+    )
     autor = fields.Char(string="Autor/a", index=True)
     isbn = fields.Char(string="ISBN", index=True)
     editorial = fields.Char(string="Editorial")
     any_publicacio = fields.Integer(string="Any de publicació")
+    any = fields.Integer(
+        string="Any",
+        related="any_publicacio",
+        store=True,
+        readonly=False,
+    )
+    idioma = fields.Char(string="Idioma")
+    nivell_recomanat = fields.Char(string="Nivell recomanat")
+    portada_url = fields.Char(string="URL portada")
 
     categoria = fields.Char(string="Categoria")
     edat_recomanada = fields.Char(string="Edat recomanada")
@@ -64,6 +79,13 @@ class JocLectorLlibre(models.Model):
     )
 
     active = fields.Boolean(default=True)
+
+    actiu = fields.Boolean(
+        string="Actiu",
+        related="active",
+        store=True,
+        readonly=False,
+    )
 
     _sql_constraints = [
         (
