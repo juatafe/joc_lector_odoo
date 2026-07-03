@@ -29,6 +29,7 @@ class JocLectorLlibre(models.Model):
     autor = fields.Char(string="Autor/a", index=True)
     isbn = fields.Char(string="ISBN", index=True)
     editorial = fields.Char(string="Editorial")
+    pagines = fields.Integer(string="Pàgines")
     any_publicacio = fields.Integer(string="Any de publicació")
     any = fields.Integer(
         string="Any",

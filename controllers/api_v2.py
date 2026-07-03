@@ -54,6 +54,192 @@ class JocLectorApiV2Controller(http.Controller):
                 return item.get(key)
         return default
 
+    def _student_list_aliases(self):
+        return (
+            "alumnes",
+            "alumnat",
+            "students",
+            "student_names",
+            "studentNames",
+            "noms",
+            "alumnos",
+            "estudiants",
+            "lectors",
+            "lectores",
+            "readers",
+            "pupils",
+            "participants",
+            "codis",
+            "codis_lectura",
+            "codisLectura",
+            "reading_codes",
+            "readingCodes",
+            "student_codes",
+            "studentCodes",
+            "local_students",
+            "localStudents",
+        )
+
+    def _student_list_param(self, default=None):
+        aliases = self._student_list_aliases()
+        for alias in aliases:
+            value = self._param_raw(alias)
+            if value not in (None, ""):
+                return value
+
+        body = self._payload()
+        containers = ("classe", "class", "group", "grup", "data", "payload", "body", "request")
+        for container in containers:
+            nested = body.get(container) if isinstance(body, dict) else None
+            if not isinstance(nested, dict):
+                continue
+            for alias in aliases:
+                value = nested.get(alias)
+                if value not in (None, ""):
+                    return value
+        return [] if default is None else default
+
+    def _coerce_student_list(self, raw_alumnes):
+        if isinstance(raw_alumnes, dict):
+            for alias in self._student_list_aliases() + ("items", "values", "records", "rows", "list"):
+                value = raw_alumnes.get(alias)
+                if value not in (None, ""):
+                    return self._coerce_student_list(value)
+            return list(raw_alumnes.values())
+        return raw_alumnes
+
+    def _student_name_from_item(self, item):
+        if isinstance(item, dict):
+            explicit_name = (
+                self._item_get(
+                    item,
+                    [
+                        "name",
+                        "nom",
+                        "nom_visible",
+                        "nomVisible",
+                        "display_name",
+                        "displayName",
+                        "full_name",
+                        "fullName",
+                        "nom_complet",
+                        "nomComplet",
+                        "student_name",
+                        "studentName",
+                        "lector",
+                        "alias",
+                        "label",
+                        "title",
+                        "usuari",
+                        "user",
+                        "username",
+                    ],
+                )
+                or ""
+            ).strip()
+            if explicit_name:
+                return explicit_name
+
+            id_llista = (self._item_get(item, ["idLlista", "studentLocalId", "localListId"]) or "").strip()
+            animal = (self._item_get(item, ["animal", "alias"]) or "").strip()
+            if id_llista and animal:
+                return "%s · %s" % (id_llista, animal)
+            return id_llista or animal or self._student_code_from_item(item)
+        return str(item or "").strip()
+
+    def _student_code_from_item(self, item):
+        if not isinstance(item, dict):
+            return ""
+        return (
+            self._item_get(
+                item,
+                [
+                    "codi_alumne",
+                    "codiAlumne",
+                    "student_code",
+                    "studentCode",
+                    "codiAcces",
+                    "accessCode",
+                    "code",
+                    "codi",
+                    "codigo",
+                    "credential",
+                    "credencial",
+                    "reading_code",
+                    "readingCode",
+                    "codi_lectura",
+                    "codiLectura",
+                ],
+            )
+            or ""
+        ).strip().upper()
+
+    def _student_app_uid_from_item(self, item):
+        if not isinstance(item, dict):
+            return ""
+        return (
+            self._item_get(
+                item,
+                [
+                    "app_uid",
+                    "appUid",
+                    "uid",
+                    "uuid",
+                    "local_id",
+                    "localId",
+                    "client_uid",
+                    "clientUid",
+                    "id_local",
+                    "idLocal",
+                ],
+            )
+            or ""
+        ).strip()
+
+    def _student_create_vals_from_item(self, item):
+        vals = {"name": self._student_name_from_item(item)}
+        code = self._student_code_from_item(item)
+        app_uid = self._student_app_uid_from_item(item)
+        if code:
+            vals["codi_alumne"] = code
+        if app_uid:
+            vals["app_uid"] = app_uid
+        return vals
+
+    def _student_count_param(self):
+        value = (
+            self._param("nombre_alumnes")
+            or self._param("num_alumnes")
+            or self._param("alumne_count")
+            or self._param("students_count")
+            or self._param("studentCount")
+            or 0
+        )
+        try:
+            return max(0, int(value))
+        except Exception:
+            return 0
+
+    def _generated_student_items(self, count):
+        return [
+            {
+                "name": "id%s" % str(index).zfill(2),
+            }
+            for index in range(1, count + 1)
+        ]
+
+    def _payload_keys_summary(self):
+        body = self._payload()
+        if not isinstance(body, dict):
+            return []
+        keys = sorted(body.keys())
+        nested = []
+        for key, value in body.items():
+            if isinstance(value, dict):
+                nested.append("%s.%s" % (key, ",".join(sorted(value.keys()))))
+        return keys + nested
+
+
     def _text_or_none(self, value):
         if value is None or value is False:
             return None
@@ -231,56 +417,289 @@ class JocLectorApiV2Controller(http.Controller):
         )
 
     def _student_labels_html(self, professor, classe, alumnes):
+        from urllib.parse import urlencode
+
+        app_url = "https://provestalens.es/lectures/app/"
+
         def esc(value):
             return html.escape(str(value or ""))
 
-        labels = []
+        def split_student_name(value):
+            text = str(value or "").strip()
+            if " · " in text:
+                parts = text.split(" · ", 1)
+                return parts[0].strip(), parts[1].strip()
+            return "", text
+
+        def username_part(value):
+            import re
+            import unicodedata
+
+            text = str(value or "").strip().lower()
+            normalized = unicodedata.normalize("NFKD", text)
+            ascii_text = "".join(ch for ch in normalized if not unicodedata.combining(ch))
+            ascii_text = re.sub(r"[^a-z0-9]+", "-", ascii_text)
+            return ascii_text.strip("-")
+
+        def student_username(student_id, alias, fallback):
+            parts = [username_part(part) for part in (student_id, alias)]
+            username = "-".join(part for part in parts if part)
+            return username or username_part(fallback) or "lector"
+
+        def qr_data_uri_for(target_url):
+            try:
+                import io
+                import qrcode
+
+                image = qrcode.make(target_url)
+                buffer = io.BytesIO()
+                image.save(buffer, format="PNG")
+                return "data:image/png;base64,%s" % base64.b64encode(buffer.getvalue()).decode("ascii")
+            except Exception:
+                _logger.exception("Could not render Joc Lector app QR")
+                return ""
+
+        cards = []
         for alumne in alumnes:
-            labels.append("""
-                <div class="label">
-                    <div class="name">%s</div>
-                    <div class="code">Codi alumne: <strong>%s</strong></div>
-                    <div class="class">Classe: %s · %s</div>
-                </div>
+            student_id, alias = split_student_name(alumne.name)
+            username = student_username(student_id, alias, alumne.name)
+            subtitle = "Àlies lector: %s · %s" % (alias, student_id) if student_id and alias else (student_id or alias or "Targeta lectora")
+            target_url = "%s?%s" % (
+                app_url,
+                urlencode({
+                    "view": "passaport",
+                    "nom_visible": username,
+                    "codi_classe": classe.access_code,
+                    "codi_alumne": alumne.codi_alumne,
+                }),
+            )
+            qr_src = qr_data_uri_for(target_url)
+            qr_html = '<img class="qr-img" src="%s" alt="QR app"/>' % esc(qr_src) if qr_src else '<div class="qr-fallback">App</div>'
+            cards.append("""
+                <td class="card-cell">
+                    <div class="card">
+                        <table class="card-top" cellspacing="0" cellpadding="0">
+                            <tr>
+                                <td class="title-box">
+                                    <div class="field-label">1. El teu nom en l'app</div>
+                                    <div class="alias">%s</div>
+                                    <div class="student-id">%s</div>
+                                </td>
+                                <td class="qr-box">
+                                    %s
+                                    <div class="qr-label">Obri passaport</div>
+                                </td>
+                            </tr>
+                        </table>
+                        <div class="code-label">2. Codi per entrar</div>
+                        <div class="student-code">%s</div>
+                        <table class="class-line" cellspacing="0" cellpadding="0">
+                            <tr>
+                                <td>Classe: <strong>%s</strong></td>
+                                <td class="class-code">Codi classe: %s</td>
+                            </tr>
+                        </table>
+                    </div>
+                </td>
             """ % (
-                esc(alumne.name),
+                esc(username),
+                esc(subtitle),
+                qr_html,
                 esc(alumne.codi_alumne),
                 esc(classe.name),
                 esc(classe.access_code),
             ))
+
+        rows = []
+        for index in range(0, len(cards), 2):
+            right = cards[index + 1] if index + 1 < len(cards) else '<td class="card-cell empty"></td>'
+            rows.append("<tr>%s%s</tr>" % (cards[index], right))
 
         return """<!doctype html>
 <html>
 <head>
     <meta charset="utf-8"/>
     <style>
-        @page { size: A4; margin: 8mm; }
+        @page { size: A4; margin: 8mm 7mm; }
         * { box-sizing: border-box; }
-        body { margin: 0; font-family: Arial, sans-serif; color: #111; }
-        .intro { margin: 0 0 6mm; font-size: 12px; }
-        .sheet { display: flex; flex-wrap: wrap; gap: 2mm; align-content: flex-start; }
-        .label {
-            width: 60mm;
-            height: 20mm;
-            border: 0.25mm solid #111;
-            padding: 2mm 2.5mm;
+        body {
+            margin: 0;
+            font-family: Arial, Helvetica, sans-serif;
+            color: #123F2D;
+            background: #F6F0E8;
+        }
+        .page {
+            width: 196mm;
+            margin: 0 auto;
+        }
+        .header-table {
+            width: 100%%;
+            border-collapse: collapse;
+            margin: 0 0 4mm 0;
+            color: #123F2D;
+        }
+        .brand {
+            font-size: 15px;
+            font-weight: bold;
+            letter-spacing: 0;
+        }
+        .header-meta {
+            font-size: 9px;
+            color: #6F6F64;
+            text-align: right;
+            line-height: 1.35;
+        }
+        .sheet {
+            width: 100%%;
+            border-collapse: separate;
+            border-spacing: 3mm 3mm;
+            table-layout: fixed;
+        }
+        .card-cell {
+            width: 50%%;
+            height: 50mm;
+            padding: 0;
+            vertical-align: top;
+            page-break-inside: avoid;
+        }
+        .card-cell.empty {
+            border: 0;
+        }
+        .card {
+            height: 50mm;
+            border: 0.35mm solid #C8DCC0;
+            background: #FFFDF7;
+            border-radius: 5mm;
+            padding: 3.5mm 4mm 3mm 4mm;
             overflow: hidden;
             page-break-inside: avoid;
         }
-        .name { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .code { margin-top: 1mm; font-size: 10px; }
-        .class { margin-top: 0.5mm; font-size: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .card-top {
+            width: 100%%;
+            border-collapse: collapse;
+        }
+        .title-box {
+            padding-left: 0;
+            vertical-align: middle;
+        }
+        .qr-box {
+            width: 17mm;
+            text-align: right;
+            vertical-align: top;
+        }
+        .qr-img {
+            width: 14mm;
+            height: 14mm;
+            display: inline-block;
+            border: 0.25mm solid #DDEAD3;
+            background: #FFFFFF;
+            padding: 0.8mm;
+        }
+        .qr-fallback {
+            width: 14mm;
+            height: 14mm;
+            display: inline-block;
+            border: 0.25mm solid #DDEAD3;
+            color: #174C38;
+            font-size: 8px;
+            line-height: 14mm;
+            text-align: center;
+        }
+        .qr-label {
+            margin-top: 0.4mm;
+            font-size: 6.5px;
+            color: #6F6F64;
+            text-align: center;
+        }
+        .field-label {
+            font-size: 7.5px;
+            text-transform: uppercase;
+            color: #6F6F64;
+            letter-spacing: 0.45px;
+            margin-bottom: 0.7mm;
+        }
+        .alias {
+            font-size: 14.5px;
+            line-height: 1.12;
+            font-weight: bold;
+            color: #123F2D;
+            white-space: nowrap;
+            overflow: hidden;
+        }
+        .student-id {
+            margin-top: 1mm;
+            font-size: 9px;
+            color: #6F6F64;
+            white-space: nowrap;
+            overflow: hidden;
+        }
+        .code-label {
+            margin-top: 2.5mm;
+            font-size: 9px;
+            text-transform: uppercase;
+            color: #6F6F64;
+            letter-spacing: 0.6px;
+        }
+        .student-code {
+            margin-top: 1mm;
+            padding: 2mm 2.2mm;
+            border-radius: 2.5mm;
+            background: #EAF3E4;
+            border: 0.25mm solid #BBD6B0;
+            font-size: 17px;
+            line-height: 1;
+            font-weight: bold;
+            color: #174C38;
+            white-space: nowrap;
+            overflow: hidden;
+        }
+        .class-line {
+            width: 100%%;
+            margin-top: 2.4mm;
+            border-top: 0.25mm solid #DDEAD3;
+            padding-top: 1.5mm;
+            font-size: 8px;
+            color: #6F6F64;
+            border-collapse: collapse;
+        }
+        .class-line td {
+            padding-top: 1.5mm;
+            white-space: nowrap;
+            overflow: hidden;
+        }
+        .class-code {
+            text-align: right;
+            color: #174C38;
+            font-weight: bold;
+        }
+        .footer {
+            margin-top: 2mm;
+            font-size: 8px;
+            color: #6F6F64;
+            text-align: center;
+        }
     </style>
 </head>
 <body>
-    <p class="intro">Etiquetes Joc Lector · %s · %s · Professor/a: %s</p>
-    <div class="sheet">%s</div>
+    <div class="page">
+        <table class="header-table" cellspacing="0" cellpadding="0">
+            <tr>
+                <td class="brand">Joc Lector</td>
+                <td class="header-meta">
+                    %s · %s<br/>
+                    Professor/a: %s
+                </td>
+            </tr>
+        </table>
+        <table class="sheet" cellspacing="0" cellpadding="0">%s</table>
+        <div class="footer">Privacitat i ús educatiu · Reparteix cada targeta només a l'alumne corresponent.</div>
+    </div>
 </body>
 </html>""" % (
             esc(classe.name),
             esc(classe.curs_academic),
             esc(professor.name),
-            "".join(labels),
+            "".join(rows),
         )
 
     def _render_labels_pdf(self, html_content):
@@ -289,7 +708,7 @@ class JocLectorApiV2Controller(http.Controller):
         if not runner:
             return None
         try:
-            return runner([html_content.encode("utf-8")])
+            return runner([html_content])
         except Exception:
             _logger.exception("Could not render Joc Lector labels PDF")
             return None
@@ -302,13 +721,6 @@ class JocLectorApiV2Controller(http.Controller):
         labels_html = self._student_labels_html(professor, classe, alumnes)
         attachments = []
         Attachment = request.env["ir.attachment"].sudo()
-        html_attachment = Attachment.create({
-            "name": "etiquetes_joc_lector_%s.html" % classe.access_code,
-            "type": "binary",
-            "datas": base64.b64encode(labels_html.encode("utf-8")),
-            "mimetype": "text/html",
-        })
-        attachments.append(html_attachment.id)
 
         pdf_content = self._render_labels_pdf(labels_html)
         if pdf_content:
@@ -319,6 +731,14 @@ class JocLectorApiV2Controller(http.Controller):
                 "mimetype": "application/pdf",
             })
             attachments.append(pdf_attachment.id)
+        else:
+            html_attachment = Attachment.create({
+                "name": "etiquetes_joc_lector_%s.html" % classe.access_code,
+                "type": "binary",
+                "datas": base64.b64encode(labels_html.encode("utf-8")),
+                "mimetype": "text/html",
+            })
+            attachments.append(html_attachment.id)
 
         body_html = """
             <p>Hola %s,</p>
@@ -361,15 +781,25 @@ class JocLectorApiV2Controller(http.Controller):
         ], order="id desc", limit=1)
 
     def _serialize_lectura(self, lectura):
+        llibre = lectura.llibre_id
         return {
             "id": lectura.id,
             "server_id": lectura.id,
             "serverId": lectura.id,
             "client_uid": self._text_or_none(lectura.client_uid),
             "clientUid": self._text_or_none(lectura.client_uid),
-            "llibre_id": lectura.llibre_id.id or None,
-            "llibreId": lectura.llibre_id.id or None,
-            "isbn": self._text_or_none(lectura.llibre_id.isbn),
+            "llibre_id": llibre.id or None,
+            "llibreId": llibre.id or None,
+            "titol": self._text_or_none(llibre.name),
+            "autor": self._text_or_none(llibre.autor),
+            "isbn": self._text_or_none(llibre.isbn),
+            "editorial": self._text_or_none(llibre.editorial),
+            "pagines": llibre.pagines or 0,
+            "portadaUrl": self._text_or_none(llibre.portada_url),
+            "portada_url": self._text_or_none(llibre.portada_url),
+            "categoria": self._text_or_none(llibre.categoria),
+            "edat_recomanada": self._text_or_none(llibre.edat_recomanada),
+            "nivell_recomanat": self._text_or_none(llibre.nivell_recomanat),
             "estat": lectura.state,
             "estat_app": self._state_to_app(lectura.state),
             "data_inici": lectura.date_start,
@@ -401,16 +831,69 @@ class JocLectorApiV2Controller(http.Controller):
             data["warning"] = warning
         return data
 
+    def _int_from_item(self, item, aliases, default=0):
+        value = self._item_get(item, aliases)
+        try:
+            return int(value or 0)
+        except Exception:
+            return default
+
+    def _book_vals_from_item(self, item):
+        vals = {}
+        simple_fields = {
+            "autor": ["autor", "author"],
+            "editorial": ["editorial", "publisher"],
+            "idioma": ["idioma", "language"],
+            "nivell_recomanat": ["nivell_recomanat", "nivellRecomanat", "nivell", "level"],
+            "portada_url": ["portada_url", "portadaUrl", "cover_url", "coverUrl"],
+            "categoria": ["categoria", "category"],
+            "edat_recomanada": ["edat_recomanada", "edatRecomanada", "edat", "age"],
+            "resum": ["resum", "sinopsi", "summary", "description"],
+        }
+        for field, aliases in simple_fields.items():
+            value = self._text_or_none(self._item_get(item, aliases))
+            if value:
+                vals[field] = value
+
+        if not vals.get("categoria"):
+            tags = self._item_get(item, ["etiquetes", "tags"])
+            if isinstance(tags, list):
+                vals["categoria"] = ", ".join(str(tag).strip() for tag in tags if str(tag).strip()) or False
+            elif tags:
+                vals["categoria"] = self._text_or_none(tags)
+
+        isbn = self._text_or_none(self._item_get(item, ["isbn"]))
+        if isbn:
+            vals["isbn"] = isbn
+
+        pages = self._int_from_item(item, ["pagines", "pages", "num_pagines", "pageCount"])
+        if pages > 0:
+            vals["pagines"] = pages
+
+        year = self._int_from_item(item, ["any", "any_publicacio", "anyPublicacio", "year"])
+        if year > 0:
+            vals["any_publicacio"] = year
+
+        return vals
+
     def _resolve_or_create_book(self, item):
         Llibre = request.env["joc.lector.llibre"].sudo()
         isbn = (self._item_get(item, ["isbn"]) or "").strip()
         titol = (self._item_get(item, ["titol", "name"]) or "").strip() or "Llibre sense títol"
+        book_vals = self._book_vals_from_item(item)
 
         llibre_id = self._item_get(item, ["llibreId", "llibre_id", "bookId", "book_id"])
         if llibre_id:
             try:
                 llibre_by_id = Llibre.search([("id", "=", int(llibre_id))], limit=1)
                 if llibre_by_id:
+                    vals = {
+                        field: value
+                        for field, value in book_vals.items()
+                        if value and not llibre_by_id[field]
+                    }
+                    if vals:
+                        llibre_by_id.write(vals)
                     return llibre_by_id
             except Exception:
                 pass
@@ -424,26 +907,19 @@ class JocLectorApiV2Controller(http.Controller):
 
         if llibre:
             vals = {}
-            if isbn and not llibre.isbn:
-                vals["isbn"] = isbn
-            autor = self._item_get(item, ["autor"])
-            if autor and not llibre.autor:
-                vals["autor"] = autor
+            for field, value in book_vals.items():
+                if value and not llibre[field]:
+                    vals[field] = value
             if vals:
                 llibre.write(vals)
             return llibre
 
-        return Llibre.create({
+        vals = {
             "name": titol,
-            "autor": self._item_get(item, ["autor"]),
-            "isbn": isbn or False,
-            "editorial": self._item_get(item, ["editorial"]),
-            "any_publicacio": int(self._item_get(item, ["any"]) or 0) or False,
-            "idioma": self._item_get(item, ["idioma"]),
-            "nivell_recomanat": self._item_get(item, ["nivell_recomanat"]),
-            "portada_url": self._item_get(item, ["portada_url"]),
             "active": True,
-        })
+        }
+        vals.update(book_vals)
+        return Llibre.create(vals)
 
     @http.route("/joc_lector/api/health", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
     def health(self, **kwargs):
@@ -453,28 +929,61 @@ class JocLectorApiV2Controller(http.Controller):
     def alumne_entrar_classe(self, **kwargs):
         codi_classe = (self._param("codi_classe") or "").strip().upper()
         app_uid = (self._param("app_uid") or "").strip()
-        codi_alumne = (self._param("codi_alumne") or self._param("student_code") or "").strip().upper()
+        codi_alumne = (
+            self._param("codi_alumne")
+            or self._param("student_code")
+            or self._param("codi")
+            or ""
+        ).strip().upper()
         nom_visible = (self._param("nom_visible") or "").strip()
 
-        if not codi_classe or not (app_uid or codi_alumne):
-            return self._error("missing_params", "Cal indicar codi_classe i app_uid o codi_alumne.")
+        if not (codi_classe or codi_alumne) or not (app_uid or codi_alumne):
+            return self._error("missing_params", "Cal indicar codi_classe o codi_alumne, i app_uid o codi_alumne.")
 
-        classe = request.env["joc.lector.classe"].sudo().search([
-            ("access_code", "=", codi_classe),
-            ("active", "=", True),
-        ], limit=1)
-
-        if not classe:
-            return self._error("class_not_found", "No s'ha trobat la classe.", status=404)
-
+        Classe = request.env["joc.lector.classe"].sudo()
         Alumne = request.env["joc.lector.alumne"].sudo()
+        Matricula = request.env["joc.lector.matricula"].sudo()
         alumne = False
+
+        classe = False
+        if codi_classe:
+            classe = Classe.search([
+                ("access_code", "=", codi_classe),
+                ("active", "=", True),
+            ], limit=1)
+
+            # Entrada manual antiga: l'app posava el codi d'alumne en codi_classe.
+            if not classe and not codi_alumne:
+                codi_alumne = codi_classe
+                codi_classe = ""
+
         if codi_alumne:
             alumne = Alumne.search([("codi_alumne", "=", codi_alumne), ("active", "=", True)], limit=1)
             if not alumne:
                 return self._error("student_not_found", "No s'ha trobat cap alumne amb eixe codi.", status=404)
+
+            if classe:
+                matricula = Matricula.search([
+                    ("alumne_id", "=", alumne.id),
+                    ("classe_id", "=", classe.id),
+                    ("state", "=", "active"),
+                ], limit=1)
+                if not matricula:
+                    return self._error("student_not_in_class", "El codi d'alumne no pertany a esta classe.", status=404)
+            else:
+                matricula = Matricula.search([
+                    ("alumne_id", "=", alumne.id),
+                    ("state", "=", "active"),
+                ], order="date_start desc, id desc", limit=1)
+                if not matricula or not matricula.classe_id.active:
+                    return self._error("active_class_not_found", "Este alumne no té cap classe activa.", status=404)
+                classe = matricula.classe_id
+
         if not alumne and app_uid:
             alumne = Alumne.search([("app_uid", "=", app_uid)], limit=1)
+
+        if not classe:
+            return self._error("class_not_found", "No s'ha trobat la classe.", status=404)
 
         if not alumne:
             alumne = Alumne.create({
@@ -485,7 +994,7 @@ class JocLectorApiV2Controller(http.Controller):
             vals = {}
             if nom_visible and alumne.name != nom_visible:
                 vals["name"] = nom_visible
-            if app_uid and alumne.app_uid != app_uid:
+            if app_uid and not codi_alumne and alumne.app_uid != app_uid:
                 vals["app_uid"] = app_uid
             if vals:
                 alumne.write(vals)
@@ -652,25 +1161,99 @@ class JocLectorApiV2Controller(http.Controller):
             "lectures": [self._serialize_lectura(lectura) for lectura in lectures],
         })
 
+    def _serialize_book_catalog(self, llibre):
+        tags = [value for value in [self._text_or_none(llibre.categoria)] if value]
+        total_ressenyes = llibre.ressenya_count or 0
+        suma_valoracions = int(round((llibre.valoracio_mitjana or 0.0) * total_ressenyes))
+        return {
+            "id": llibre.id,
+            "titol": llibre.name,
+            "name": llibre.name,
+            "autor": self._text_or_none(llibre.autor),
+            "isbn": self._text_or_none(llibre.isbn),
+            "editorial": self._text_or_none(llibre.editorial),
+            "pagines": llibre.pagines or 0,
+            "pages": llibre.pagines or 0,
+            "any": llibre.any_publicacio,
+            "any_publicacio": llibre.any_publicacio,
+            "anyPublicacio": llibre.any_publicacio,
+            "idioma": self._text_or_none(llibre.idioma),
+            "nivell_recomanat": self._text_or_none(llibre.nivell_recomanat),
+            "categoria": self._text_or_none(llibre.categoria),
+            "etiquetes": tags,
+            "tags": tags,
+            "edat_recomanada": self._text_or_none(llibre.edat_recomanada),
+            "resum": self._text_or_none(llibre.resum),
+            "sinopsi": self._text_or_none(llibre.resum),
+            "portada_url": self._text_or_none(llibre.portada_url),
+            "portadaUrl": self._text_or_none(llibre.portada_url),
+            "lectura_count": llibre.lectura_count,
+            "totalLecturesAcceptades": llibre.lectura_count,
+            "ressenya_count": llibre.ressenya_count,
+            "totalRessenyes": total_ressenyes,
+            "sumaValoracions": suma_valoracions,
+            "valoracio_mitjana": llibre.valoracio_mitjana,
+            "actiu": llibre.active,
+            "active": llibre.active,
+        }
+
+    @http.route([
+        "/joc_lector/api/professor/llibre/guardar",
+        "/joc_lector/api/professor/cataleg/guardar",
+    ], type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def professor_llibre_guardar(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+
+        Llibre = request.env["joc.lector.llibre"].sudo()
+        llibre_id = self._param("id") or self._param("llibre_id") or self._param("llibreId")
+        title = self._text_or_none(self._param("titol") or self._param("name") or self._param("title"))
+        item = dict(self._payload() or {})
+        vals = self._book_vals_from_item(item)
+        active_raw = self._param_raw("active", self._param_raw("actiu", None))
+        if active_raw is not None:
+            vals["active"] = self._as_bool(active_raw, True)
+
+        if title:
+            vals["name"] = title
+
+        if not vals.get("name") and not llibre_id:
+            return self._error("missing_book_title", "Cal indicar el títol del llibre.")
+
+        llibre = False
+        if llibre_id:
+            try:
+                llibre = Llibre.search([("id", "=", int(llibre_id))], limit=1)
+            except Exception:
+                llibre = False
+            if not llibre:
+                return self._error("book_not_found", "No s'ha trobat el llibre.", status=404)
+            llibre.write(vals)
+        else:
+            isbn = vals.get("isbn")
+            if isbn:
+                llibre = Llibre.search([("isbn", "=", isbn)], limit=1)
+            if not llibre and vals.get("name"):
+                llibre = Llibre.search([("name", "=", vals["name"])], limit=1)
+            if llibre:
+                llibre.write(vals)
+            else:
+                vals.setdefault("active", True)
+                llibre = Llibre.create(vals)
+
+        return self._json({
+            "ok": True,
+            "llibre": self._serialize_book_catalog(llibre),
+        })
+
     @http.route("/joc_lector/api/cataleg", type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*")
     def cataleg(self, **kwargs):
         llibres = request.env["joc.lector.llibre"].sudo().search([
             ("active", "=", True),
         ], order="name asc", limit=500)
 
-        data = []
-        for llibre in llibres:
-            data.append({
-                "id": llibre.id,
-                "titol": llibre.name,
-                "autor": self._text_or_none(llibre.autor),
-                "isbn": self._text_or_none(llibre.isbn),
-                "editorial": self._text_or_none(llibre.editorial),
-                "any": llibre.any_publicacio,
-                "idioma": self._text_or_none(llibre.idioma),
-                "nivell_recomanat": self._text_or_none(llibre.nivell_recomanat),
-                "portada_url": self._text_or_none(llibre.portada_url),
-            })
+        data = [self._serialize_book_catalog(llibre) for llibre in llibres]
 
         return self._json({"ok": True, "count": len(data), "cataleg": data})
 
@@ -976,12 +1559,15 @@ class JocLectorApiV2Controller(http.Controller):
             except ValidationError as exc:
                 return self._error("class_limit_exceeded", str(exc), status=409)
 
-        raw_alumnes = self._param_raw("alumnes") or self._param_raw("students") or self._param_raw("noms") or []
+        raw_alumnes = self._student_list_param()
         if isinstance(raw_alumnes, str):
             try:
                 raw_alumnes = json.loads(raw_alumnes)
             except Exception:
                 raw_alumnes = [line.strip() for line in raw_alumnes.splitlines() if line.strip()]
+        raw_alumnes = self._coerce_student_list(raw_alumnes)
+        if not raw_alumnes:
+            raw_alumnes = self._generated_student_items(self._student_count_param())
 
         alumnes = request.env["joc.lector.alumne"].sudo().browse()
         errors = []
@@ -989,34 +1575,32 @@ class JocLectorApiV2Controller(http.Controller):
             if not isinstance(raw_alumnes, list):
                 return self._error("invalid_students", "La llista d'alumnes no és vàlida.")
 
-            names = []
+            student_vals = []
             for index, item in enumerate(raw_alumnes, start=1):
-                if isinstance(item, dict):
-                    student_name = (self._item_get(item, ["name", "nom", "nom_visible", "usuari"]) or "").strip()
-                else:
-                    student_name = str(item or "").strip()
+                vals = self._student_create_vals_from_item(item)
+                student_name = vals["name"]
                 if len(student_name) < 2:
                     errors.append({"index": index, "error": "invalid_name"})
                     continue
                 if len(student_name) > 80:
                     errors.append({"index": index, "name": student_name, "error": "name_too_long"})
                     continue
-                names.append(student_name)
+                student_vals.append(vals)
 
             active_count = Matricula.search_count([
                 ("classe_id", "=", classe.id),
                 ("state", "=", "active"),
             ])
-            if active_count + len(names) > MAX_ALUMNES_PER_CLASSE:
+            if active_count + len(student_vals) > MAX_ALUMNES_PER_CLASSE:
                 return self._error(
                     "class_ratio_too_large",
                     "La classe ja té %s alumnes actius i vols afegir-ne %s. El màxim és %s alumnes per classe."
-                    % (active_count, len(names), MAX_ALUMNES_PER_CLASSE),
+                    % (active_count, len(student_vals), MAX_ALUMNES_PER_CLASSE),
                     status=409,
                 )
 
-            for student_name in names:
-                alumne = Alumne.create({"name": student_name})
+            for vals in student_vals:
+                alumne = Alumne.create(vals)
                 try:
                     Matricula.create({
                         "alumne_id": alumne.id,
@@ -1027,6 +1611,13 @@ class JocLectorApiV2Controller(http.Controller):
                     return self._error("class_ratio_too_large", str(exc), status=409)
                 alumnes |= alumne
 
+        labels_sent = False
+        if alumnes:
+            try:
+                labels_sent = self._send_student_labels_email(profile, classe, alumnes)
+            except Exception:
+                _logger.exception("Could not send student labels email to professor %s", profile.id)
+
         return self._json({
             "ok": True,
             "created": created,
@@ -1035,6 +1626,8 @@ class JocLectorApiV2Controller(http.Controller):
             "created_students_count": len(alumnes),
             "alumnes": [self._serialize_alumne_label(alumne, classe) for alumne in alumnes],
             "errors": errors,
+            "labels_sent": labels_sent,
+            "email_codis_enviat": labels_sent,
         }, status=201 if created else 200)
 
     @http.route("/joc_lector/api/professor/alumnes/crear", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
@@ -1047,12 +1640,13 @@ class JocLectorApiV2Controller(http.Controller):
         if error:
             return error
 
-        raw_alumnes = self._param_raw("alumnes") or self._param_raw("students") or self._param_raw("noms") or []
+        raw_alumnes = self._student_list_param()
         if isinstance(raw_alumnes, str):
             try:
                 raw_alumnes = json.loads(raw_alumnes)
             except Exception:
                 raw_alumnes = [line.strip() for line in raw_alumnes.splitlines() if line.strip()]
+        raw_alumnes = self._coerce_student_list(raw_alumnes)
 
         if not isinstance(raw_alumnes, list) or not raw_alumnes:
             return self._error("missing_students", "Cal indicar una llista d'alumnes.")
@@ -1061,13 +1655,11 @@ class JocLectorApiV2Controller(http.Controller):
         Matricula = request.env["joc.lector.matricula"].sudo()
         created = request.env["joc.lector.alumne"].sudo().browse()
         errors = []
-        valid_names = []
+        valid_vals = []
 
         for index, item in enumerate(raw_alumnes, start=1):
-            if isinstance(item, dict):
-                name = (self._item_get(item, ["name", "nom", "nom_visible", "usuari"]) or "").strip()
-            else:
-                name = str(item or "").strip()
+            vals = self._student_create_vals_from_item(item)
+            name = vals["name"]
 
             if len(name) < 2:
                 errors.append({"index": index, "error": "invalid_name"})
@@ -1075,22 +1667,22 @@ class JocLectorApiV2Controller(http.Controller):
             if len(name) > 80:
                 errors.append({"index": index, "name": name, "error": "name_too_long"})
                 continue
-            valid_names.append(name)
+            valid_vals.append(vals)
 
         active_count = Matricula.search_count([
             ("classe_id", "=", classe.id),
             ("state", "=", "active"),
         ])
-        if active_count + len(valid_names) > MAX_ALUMNES_PER_CLASSE:
+        if active_count + len(valid_vals) > MAX_ALUMNES_PER_CLASSE:
             return self._error(
                 "class_ratio_too_large",
                 "La classe ja té %s alumnes actius i vols afegir-ne %s. L'app està limitada a %s alumnes per classe; eixa ràtio és massa gran."
-                % (active_count, len(valid_names), MAX_ALUMNES_PER_CLASSE),
+                % (active_count, len(valid_vals), MAX_ALUMNES_PER_CLASSE),
                 status=409,
             )
 
-        for name in valid_names:
-            alumne = Alumne.create({"name": name})
+        for vals in valid_vals:
+            alumne = Alumne.create(vals)
             try:
                 Matricula.create({
                     "alumne_id": alumne.id,
@@ -1117,6 +1709,31 @@ class JocLectorApiV2Controller(http.Controller):
             "errors": errors,
             "labels_sent": labels_sent,
         }, status=201 if created else 400)
+
+    @http.route("/joc_lector/api/professor/classe/eliminar", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def professor_classe_eliminar(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+
+        classe, error = self._professor_class_or_error(profile)
+        if error:
+            return error
+
+        classe.sudo().write({"active": False})
+        if classe in profile.classe_ids:
+            profile.sudo().write({"classe_ids": [(3, classe.id)]})
+
+        return self._json({
+            "ok": True,
+            "message": "Classe desactivada correctament.",
+            "classe": {
+                "id": classe.id,
+                "server_id": classe.id,
+                "serverId": classe.id,
+                "active": classe.active,
+            },
+        })
 
     @http.route("/joc_lector/api/professor/classe/credencials/reenviar", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
     def professor_classe_credencials_reenviar(self, **kwargs):

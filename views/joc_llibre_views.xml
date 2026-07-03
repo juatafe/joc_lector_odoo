@@ -8,6 +8,7 @@
                 <field name="name"/>
                 <field name="autor"/>
                 <field name="isbn"/>
+                <field name="pagines"/>
                 <field name="idioma"/>
                 <field name="nivell_recomanat"/>
                 <field name="categoria"/>
@@ -31,6 +32,7 @@
                             <field name="autor"/>
                             <field name="isbn"/>
                             <field name="editorial"/>
+                            <field name="pagines"/>
                             <field name="any_publicacio"/>
                             <field name="idioma"/>
                             <field name="nivell_recomanat"/>

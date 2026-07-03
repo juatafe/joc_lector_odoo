@@ -247,6 +247,35 @@ class JocLectorLectura(models.Model):
         self.write(vals)
 
         if decisio == "acceptada":
+            self._sync_approved_review_from_reading(visible_publicament=visible_publicament)
             self.env["joc.lector.punts.moviment"].create_from_lectura(self)
 
         return True
+
+    def _sync_approved_review_from_reading(self, visible_publicament=False):
+        self.ensure_one()
+        text = (self.ressenya or "").strip()
+        if not text:
+            return False
+
+        Ressenya = self.env["joc.lector.ressenya"].sudo()
+        ressenya = Ressenya.search([
+            ("lectura_id", "=", self.id),
+            ("active", "=", True),
+        ], limit=1)
+
+        vals = {
+            "alumne_id": self.alumne_id.id,
+            "llibre_id": self.llibre_id.id,
+            "lectura_id": self.id,
+            "classe_id": self.classe_id.id if self.classe_id else False,
+            "text": text,
+            "valoracio": self.valoracio or 5,
+            "publicable": bool(visible_publicament),
+            "aprovada": True,
+        }
+
+        if ressenya:
+            ressenya.write(vals)
+            return ressenya
+        return Ressenya.create(vals)
