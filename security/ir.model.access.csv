@@ -9,6 +9,7 @@ access_joc_lector_llibre_professor,joc.lector.llibre professor,model_joc_lector_
 access_joc_lector_lectura_professor,joc.lector.lectura professor,model_joc_lector_lectura,joc_lector.group_joc_lector_professor,1,1,1,0
 access_joc_lector_ressenya_professor,joc.lector.ressenya professor,model_joc_lector_ressenya,joc_lector.group_joc_lector_professor,1,1,1,0
 access_joc_lector_repte_professor,joc.lector.repte professor,model_joc_lector_repte,joc_lector.group_joc_lector_professor,1,1,1,0
+access_joc_lector_repte_casella_professor,joc.lector.repte.casella professor,model_joc_lector_repte_casella,joc_lector.group_joc_lector_professor,1,1,1,0
 access_joc_lector_repte_participacio_professor,joc.lector.repte.participacio professor,model_joc_lector_repte_participacio,joc_lector.group_joc_lector_professor,1,1,1,0
 access_joc_lector_punts_moviment_professor,joc.lector.punts.moviment professor,model_joc_lector_punts_moviment,joc_lector.group_joc_lector_professor,1,0,0,0
 access_joc_lector_centre_admin_centre,joc.lector.centre admin centre,model_joc_lector_centre,joc_lector.group_joc_lector_admin_centre,1,1,0,0
@@ -21,6 +22,7 @@ access_joc_lector_llibre_admin_centre,joc.lector.llibre admin centre,model_joc_l
 access_joc_lector_lectura_admin_centre,joc.lector.lectura admin centre,model_joc_lector_lectura,joc_lector.group_joc_lector_admin_centre,1,1,1,0
 access_joc_lector_ressenya_admin_centre,joc.lector.ressenya admin centre,model_joc_lector_ressenya,joc_lector.group_joc_lector_admin_centre,1,1,1,0
 access_joc_lector_repte_admin_centre,joc.lector.repte admin centre,model_joc_lector_repte,joc_lector.group_joc_lector_admin_centre,1,1,1,0
+access_joc_lector_repte_casella_admin_centre,joc.lector.repte.casella admin centre,model_joc_lector_repte_casella,joc_lector.group_joc_lector_admin_centre,1,1,1,0
 access_joc_lector_repte_participacio_admin_centre,joc.lector.repte.participacio admin centre,model_joc_lector_repte_participacio,joc_lector.group_joc_lector_admin_centre,1,1,1,0
 access_joc_lector_punts_moviment_admin_centre,joc.lector.punts.moviment admin centre,model_joc_lector_punts_moviment,joc_lector.group_joc_lector_admin_centre,1,1,1,0
 access_joc_lector_centre_admin,joc.lector.centre admin,model_joc_lector_centre,joc_lector.group_joc_lector_admin,1,1,1,1
@@ -33,6 +35,7 @@ access_joc_lector_llibre_admin,joc.lector.llibre admin,model_joc_lector_llibre,j
 access_joc_lector_lectura_admin,joc.lector.lectura admin,model_joc_lector_lectura,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_ressenya_admin,joc.lector.ressenya admin,model_joc_lector_ressenya,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_repte_admin,joc.lector.repte admin,model_joc_lector_repte,joc_lector.group_joc_lector_admin,1,1,1,1
+access_joc_lector_repte_casella_admin,joc.lector.repte.casella admin,model_joc_lector_repte_casella,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_repte_participacio_admin,joc.lector.repte.participacio admin,model_joc_lector_repte_participacio,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_punts_moviment_admin,joc.lector.punts.moviment admin,model_joc_lector_punts_moviment,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_auth_token_admin,joc.lector.auth.token admin,model_joc_lector_auth_token,joc_lector.group_joc_lector_admin,1,1,1,1

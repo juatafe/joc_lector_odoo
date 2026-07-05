@@ -249,6 +249,7 @@ class JocLectorLectura(models.Model):
         if decisio == "acceptada":
             self._sync_approved_review_from_reading(visible_publicament=visible_publicament)
             self.env["joc.lector.punts.moviment"].create_from_lectura(self)
+            self.env["joc.lector.repte"].apply_accepted_reading(self)
 
         return True
 

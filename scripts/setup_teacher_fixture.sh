@@ -4,9 +4,9 @@ set -euo pipefail
 
 ODOO_DIR="${ODOO_DIR:-/home/talens/odoo_server}"
 ODOO_DB="${ODOO_DB:-falla}"
-CODI_CLASSE="${CODI_CLASSE:-JL-2A4BEA}"
+CODI_CLASSE="${CODI_CLASSE:?Cal definir CODI_CLASSE}"
 TEACHER_LOGIN="${TEACHER_LOGIN:-docent_smoke}"
-TEACHER_PASSWORD="${TEACHER_PASSWORD:-docent_smoke_123}"
+TEACHER_PASSWORD="${TEACHER_PASSWORD:?Cal definir TEACHER_PASSWORD}"
 TEACHER_NAME="${TEACHER_NAME:-Docent Smoke}"
 
 cd "$ODOO_DIR"
@@ -84,7 +84,7 @@ except Exception:
     uid = False
 
 if uid:
-    print(f"OK docent fixture + auth: login={LOGIN} password={PASSWORD} classe={Classe.access_code} db={DB}")
+    print(f"OK docent fixture + auth: login={LOGIN} classe={Classe.access_code} db={DB}")
 else:
     print(f"OK docent fixture (sense auth web): login={LOGIN} classe={Classe.access_code} db={DB}")
     print("WARNING: autenticacio web no validada en este entorn; revisa política d'autenticació/credencials.")
