@@ -858,7 +858,14 @@
             <section class="jl-hero">
                 <div class="jl-hero-icon">✓</div>
                 <h1>Revisió docent</h1>
-                <p>Confirma la sol·licitud abans de fer cap canvi al centre.</p>
+                <p t-if="action == 'acceptar'">
+                    Confirmes que vols autoritzar <strong><t t-esc="solicitud.professor_nom"/></strong>
+                    (<t t-esc="solicitud.professor_email"/>) al centre <strong><t t-esc="centre.name"/></strong>?
+                </p>
+                <p t-else="">
+                    Confirmes que vols rebutjar la sol·licitud de <strong><t t-esc="solicitud.professor_nom"/></strong>
+                    (<t t-esc="solicitud.professor_email"/>) al centre <strong><t t-esc="centre.name"/></strong>?
+                </p>
             </section>
 
             <article class="jl-card jl-panel">
@@ -871,10 +878,7 @@
                 <t t-else="">
                     <span class="jl-status">Sol·licitud <t t-esc="solicitud.estat"/></span>
                 </t>
-                <h2>Sol·licitud per a <span t-esc="centre.name"/></h2>
                 <div class="jl-note">
-                    <p><strong>Professor/a:</strong> <t t-esc="solicitud.professor_nom"/></p>
-                    <p><strong>Correu:</strong> <t t-esc="solicitud.professor_email"/></p>
                     <p t-if="solicitud.notes"><strong>Missatge:</strong> <t t-esc="solicitud.notes"/></p>
                 </div>
 
