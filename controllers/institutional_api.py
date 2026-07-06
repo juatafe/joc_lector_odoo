@@ -823,16 +823,9 @@ class JocLectorInstitutionalApiController(http.Controller):
                 })
 
                 accept_token, reject_token, expires = solicitud.generate_action_tokens(hours=72)
-                accept_url = self._app_url(
-                    "professor_solicitud",
-                    action="acceptar",
-                    token=accept_token,
-                )
-                reject_url = self._app_url(
-                    "professor_solicitud",
-                    action="rebutjar",
-                    token=reject_token,
-                )
+                base = self._base_url().rstrip("/")
+                accept_url = "%s/joc_lector/api/professor/acceptar_solicitud?token=%s" % (base, accept_token)
+                reject_url = "%s/joc_lector/api/professor/rebutjar_solicitud?token=%s" % (base, reject_token)
 
                 template_ctx = {
                     "accept_url": accept_url,
