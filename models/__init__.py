@@ -22,3 +22,4 @@ from . import joc_professor_invitation
 from . import joc_professor_centre
 from . import joc_recovery_code
 from . import res_users
+from . import joc_book_import_wizard

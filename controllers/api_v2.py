@@ -9,6 +9,8 @@ from odoo import fields, http
 from odoo.exceptions import ValidationError
 from odoo.http import Response, request
 
+from ..services.book_lookup_service import lookup_books
+
 
 JOC_LECTOR_EMAIL_FROM = "Joc Lector <joc-lector@provestalens.es>"
 MAX_ALUMNES_PER_CLASSE = 40
@@ -44,6 +46,10 @@ class JocLectorApiV2Controller(http.Controller):
         if name in body:
             return body.get(name)
         return default
+
+    def _has_param(self, name):
+        body = self._payload()
+        return name in request.params or name in body
 
     def _error(self, code, message, status=400):
         return self._json({"ok": False, "error": {"code": code, "message": message}}, status=status)
@@ -463,7 +469,7 @@ class JocLectorApiV2Controller(http.Controller):
         for alumne in alumnes:
             student_id, alias = split_student_name(alumne.name)
             username = student_username(student_id, alias, alumne.name)
-            subtitle = "Àlies lector: %s · %s" % (alias, student_id) if student_id and alias else (student_id or alias or "Targeta lectora")
+            subtitle = "Escriu exactament este nom"
             target_url = "%s?%s" % (
                 app_url,
                 urlencode({
@@ -488,6 +494,7 @@ class JocLectorApiV2Controller(http.Controller):
                                 <td class="qr-box">
                                     %s
                                     <div class="qr-label">Obri passaport</div>
+                                    <div class="app-link">https://provestalens.es/lectures/app/</div>
                                 </td>
                             </tr>
                         </table>
@@ -583,26 +590,26 @@ class JocLectorApiV2Controller(http.Controller):
             vertical-align: middle;
         }
         .qr-box {
-            width: 17mm;
+            width: 24mm;
             text-align: right;
             vertical-align: top;
         }
         .qr-img {
-            width: 14mm;
-            height: 14mm;
+            width: 20mm;
+            height: 20mm;
             display: inline-block;
             border: 0.25mm solid #DDEAD3;
             background: #FFFFFF;
             padding: 0.8mm;
         }
         .qr-fallback {
-            width: 14mm;
-            height: 14mm;
+            width: 20mm;
+            height: 20mm;
             display: inline-block;
             border: 0.25mm solid #DDEAD3;
             color: #174C38;
             font-size: 8px;
-            line-height: 14mm;
+            line-height: 20mm;
             text-align: center;
         }
         .qr-label {
@@ -610,6 +617,15 @@ class JocLectorApiV2Controller(http.Controller):
             font-size: 6.5px;
             color: #6F6F64;
             text-align: center;
+        }
+        .app-link {
+            width: 24mm;
+            margin-top: 0.5mm;
+            font-size: 5.2px;
+            line-height: 1.12;
+            color: #174C38;
+            text-align: center;
+            word-break: break-all;
         }
         .field-label {
             font-size: 7.5px;
@@ -1161,6 +1177,82 @@ class JocLectorApiV2Controller(http.Controller):
             "lectures": [self._serialize_lectura(lectura) for lectura in lectures],
         })
 
+    @http.route("/joc_lector/api/alumne/importar_passaport", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def alumne_importar_passaport(self, **kwargs):
+        alumne, error = self._student_or_401()
+        if error:
+            return error
+
+        codi_importacio = (
+            self._param("codi_importacio")
+            or self._param("import_code")
+            or self._param("codi")
+            or self._param("codi_alumne")
+            or ""
+        ).strip().upper()
+        if not codi_importacio:
+            return self._error("missing_import_code", "Cal indicar el codi d'importació.", status=400)
+
+        Alumne = request.env["joc.lector.alumne"].sudo().with_context(active_test=False)
+        origen = Alumne.search([("codi_alumne", "=", codi_importacio)], limit=1)
+        if not origen:
+            return self._error("import_code_not_found", "No s'ha trobat cap passaport amb este codi.", status=404)
+        if origen.id == alumne.id:
+            return self._error("same_student", "Este codi ja correspon al passaport actual.", status=409)
+
+        Lectura = request.env["joc.lector.lectura"].sudo()
+        lectures_origen = Lectura.search([("alumne_id", "=", origen.id)], order="date_start asc, id asc")
+        current_class = alumne.current_classe_id
+        imported = Lectura.browse()
+
+        for lectura in lectures_origen:
+            duplicate_domain = [
+                ("alumne_id", "=", alumne.id),
+                ("llibre_id", "=", lectura.llibre_id.id),
+            ]
+            if lectura.date_end:
+                duplicate_domain.append(("date_end", "=", lectura.date_end))
+            elif lectura.date_start:
+                duplicate_domain.append(("date_start", "=", lectura.date_start))
+
+            if Lectura.search_count(duplicate_domain):
+                continue
+
+            imported |= Lectura.create({
+                "alumne_id": alumne.id,
+                "classe_id": current_class.id if current_class else False,
+                "llibre_id": lectura.llibre_id.id,
+                "state": lectura.state,
+                "date_start": lectura.date_start,
+                "date_end": lectura.date_end,
+                "valoracio": lectura.valoracio,
+                "ressenya": lectura.ressenya,
+                "evidencia_url": lectura.evidencia_url,
+                "evidencia_text": lectura.evidencia_text,
+                "visible_publicament": lectura.visible_publicament,
+                "estat_validacio": lectura.estat_validacio,
+                "punts_generats": lectura.punts_generats,
+                "punts_obtinguts": lectura.punts_obtinguts,
+                "notes": "Importat del passaport %s." % origen.codi_alumne,
+            })
+
+        passaport = request.env["joc.lector.passaport"].sudo().search([
+            ("alumne_id", "=", alumne.id),
+        ], limit=1)
+
+        return self._json({
+            "ok": True,
+            "imported_count": len(imported),
+            "source_student_id": origen.id,
+            "source_code": origen.codi_alumne,
+            "passaport": {
+                "punts": passaport.punts if passaport else 0,
+                "nivell": passaport.nivell if passaport else 1,
+                "llibres_llegits": passaport.llibres_llegits if passaport else 0,
+            },
+            "lectures": [self._serialize_lectura(lectura) for lectura in imported],
+        })
+
     def _serialize_book_catalog(self, llibre):
         tags = [value for value in [self._text_or_none(llibre.categoria)] if value]
         total_ressenyes = llibre.ressenya_count or 0
@@ -1196,6 +1288,101 @@ class JocLectorApiV2Controller(http.Controller):
             "actiu": llibre.active,
             "active": llibre.active,
         }
+
+    def _ids_from_value(self, value):
+        if value in (None, False, ""):
+            return []
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except Exception:
+                value = [part.strip() for part in value.split(",") if part.strip()]
+        if not isinstance(value, list):
+            value = [value]
+
+        ids = []
+        for item in value:
+            if isinstance(item, dict):
+                item = item.get("id") or item.get("llibre_id") or item.get("llibreId")
+            try:
+                item_id = int(item)
+            except Exception:
+                continue
+            if item_id > 0 and item_id not in ids:
+                ids.append(item_id)
+        return ids
+
+    def _serialize_repte_casella(self, casella, participacio=None):
+        completed = bool(participacio and casella in participacio.bingo_casella_ids)
+        return {
+            "id": casella.id,
+            "name": casella.name,
+            "nom": casella.name,
+            "sequence": casella.sequence,
+            "descripcio": self._text_or_none(casella.descripcio),
+            "completed": completed,
+            "completada": completed,
+            "llibre_ids": casella.llibre_ids.ids,
+            "llibres": [self._serialize_book_catalog(llibre) for llibre in casella.llibre_ids],
+        }
+
+    def _serialize_repte(self, repte, alumne=None):
+        participacio = False
+        if alumne:
+            participacio = request.env["joc.lector.repte.participacio"].sudo().search([
+                ("repte_id", "=", repte.id),
+                ("alumne_id", "=", alumne.id),
+            ], limit=1)
+
+        data = {
+            "id": repte.id,
+            "name": repte.name,
+            "nom": repte.name,
+            "descripcio": self._text_or_none(repte.descripcio),
+            "tipus": repte.tipus,
+            "centre_id": repte.centre_id.id or None,
+            "classe_id": repte.classe_id.id or None,
+            "curs_academic": self._text_or_none(repte.curs_academic),
+            "data_inici": repte.data_inici,
+            "data_fi": repte.data_fi,
+            "punts": repte.punts,
+            "public": repte.public,
+            "active": repte.active,
+            "llibre_ids": repte.llibre_ids.ids,
+            "llibres": [self._serialize_book_catalog(llibre) for llibre in repte.llibre_ids],
+            "bingo_caselles": [
+                self._serialize_repte_casella(casella, participacio=participacio)
+                for casella in repte.bingo_casella_ids
+            ],
+        }
+        if participacio:
+            data.update({
+                "participacio_id": participacio.id,
+                "progres": participacio.progres,
+                "completat": participacio.completat,
+                "validat": participacio.validat,
+                "punts_generats": participacio.punts_generats,
+                "lectura_ids": participacio.lectura_ids.ids,
+            })
+        else:
+            data.update({
+                "participacio_id": None,
+                "progres": 0.0,
+                "completat": False,
+                "validat": False,
+                "punts_generats": 0,
+                "lectura_ids": [],
+            })
+        return data
+
+    def _repte_scope_for_professor(self, profile):
+        classes = self._professor_classes(profile)
+        return [
+            ("active", "in", [True, False]),
+            "|",
+            ("classe_id", "in", classes.ids or [0]),
+            ("centre_id", "=", profile.centre_id.id),
+        ]
 
     @http.route([
         "/joc_lector/api/professor/llibre/guardar",
@@ -1256,6 +1443,188 @@ class JocLectorApiV2Controller(http.Controller):
         data = [self._serialize_book_catalog(llibre) for llibre in llibres]
 
         return self._json({"ok": True, "count": len(data), "cataleg": data})
+
+    @http.route([
+        "/lectures/api/books/lookup",
+        "/joc_lector/api/professor/llibres/lookup",
+        "/joc_lector/api/professor/books/lookup",
+    ], type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def professor_books_lookup(self, **kwargs):
+        _profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+
+        result = lookup_books(
+            isbn=self._text_or_none(self._param("isbn")),
+            title=self._text_or_none(self._param("title") or self._param("titol")),
+            author=self._text_or_none(self._param("author") or self._param("autor")),
+            q=self._text_or_none(self._param("q") or self._param("query")),
+            max_results=int(self._param("max") or self._param("limit") or 5),
+        )
+        return self._json(result)
+
+    @http.route("/joc_lector/api/professor/reptes", type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*")
+    def professor_reptes(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+
+        Reptes = request.env["joc.lector.repte"].sudo()
+        reptes = Reptes.search(self._repte_scope_for_professor(profile), order="data_inici desc, id desc", limit=500)
+        return self._json({
+            "ok": True,
+            "count": len(reptes),
+            "reptes": [self._serialize_repte(repte) for repte in reptes],
+        })
+
+    @http.route("/joc_lector/api/professor/repte/guardar", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def professor_repte_guardar(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+
+        body = self._payload()
+        Reptes = request.env["joc.lector.repte"].sudo()
+        Llibre = request.env["joc.lector.llibre"].sudo()
+
+        repte_id = self._param("id") or self._param("repte_id") or self._param("repteId")
+        name = self._text_or_none(self._param("name") or self._param("nom") or self._param("title") or self._param("titol"))
+        tipus = (self._param("tipus") or self._param("type") or "individual").strip()
+        punts = self._int_from_item(body, ["punts", "points"], default=0)
+        classe_id = self._param("classe_id") or self._param("classeId")
+        llibre_ids = self._ids_from_value(
+            self._param_raw("llibre_ids")
+            or self._param_raw("llibreIds")
+            or self._param_raw("llibres")
+        )
+        caselles_raw = (
+            self._param_raw("bingo_caselles")
+            or self._param_raw("bingoCaselles")
+            or self._param_raw("caselles")
+            or []
+        )
+        if isinstance(caselles_raw, str):
+            try:
+                caselles_raw = json.loads(caselles_raw)
+            except Exception:
+                caselles_raw = []
+        if not isinstance(caselles_raw, list):
+            caselles_raw = []
+
+        if caselles_raw:
+            tipus = "bingo"
+        if tipus not in ("individual", "classe", "centre", "global", "bingo"):
+            return self._error("invalid_challenge_type", "El tipus de repte no és vàlid.")
+        if not name and not repte_id:
+            return self._error("missing_challenge_name", "Cal indicar el nom del repte.")
+
+        classe = False
+        if classe_id:
+            try:
+                classe = request.env["joc.lector.classe"].sudo().browse(int(classe_id)).exists()
+            except Exception:
+                classe = False
+            if not classe:
+                return self._error("class_not_found", "La classe no existeix.", status=404)
+            if not self._professor_can_access_class(profile, classe):
+                return self._error("forbidden", "La classe no pertany al professorat.", status=403)
+
+        valid_books = Llibre.search([("id", "in", llibre_ids), ("active", "=", True)])
+        if len(valid_books) != len(llibre_ids):
+            return self._error("book_not_found", "Algun llibre del repte no existeix o no està actiu.", status=404)
+
+        vals = {
+            "tipus": tipus,
+            "centre_id": (classe.centre_id.id if classe else profile.centre_id.id) or False,
+            "classe_id": classe.id if classe else False,
+            "llibre_ids": [(6, 0, valid_books.ids)],
+        }
+        if name:
+            vals["name"] = name
+        if self._has_param("descripcio") or self._has_param("description"):
+            vals["descripcio"] = self._param("descripcio") or self._param("description") or False
+        if self._has_param("punts") or self._has_param("points"):
+            vals["punts"] = max(0, punts)
+        if self._has_param("data_inici") or self._has_param("dataInici"):
+            vals["data_inici"] = self._param("data_inici") or self._param("dataInici") or fields.Date.context_today(request.env.user)
+        if self._has_param("data_fi") or self._has_param("dataFi"):
+            vals["data_fi"] = self._param("data_fi") or self._param("dataFi") or False
+        if self._has_param("public"):
+            vals["public"] = self._as_bool(self._param_raw("public"), False)
+        if self._has_param("active") or self._has_param("actiu"):
+            vals["active"] = self._as_bool(self._param_raw("active", self._param_raw("actiu")), True)
+
+        repte = False
+        if repte_id:
+            try:
+                repte = Reptes.search([("id", "=", int(repte_id))], limit=1)
+            except Exception:
+                repte = False
+            if not repte:
+                return self._error("challenge_not_found", "No s'ha trobat el repte.", status=404)
+            if repte not in Reptes.search(self._repte_scope_for_professor(profile)):
+                return self._error("forbidden", "El repte no pertany al professorat.", status=403)
+            repte.write(vals)
+        else:
+            vals.setdefault("name", name)
+            vals.setdefault("data_inici", fields.Date.context_today(request.env.user))
+            repte = Reptes.create(vals)
+
+        if caselles_raw or self._has_param("bingo_caselles") or self._has_param("bingoCaselles") or self._has_param("caselles"):
+            commands = [(5, 0, 0)]
+            for index, item in enumerate(caselles_raw, start=1):
+                if not isinstance(item, dict):
+                    continue
+                cell_name = self._text_or_none(item.get("name") or item.get("nom") or item.get("title")) or "Casella %s" % index
+                cell_book_ids = self._ids_from_value(item.get("llibre_ids") or item.get("llibreIds") or item.get("llibres"))
+                cell_books = Llibre.search([("id", "in", cell_book_ids), ("active", "=", True)])
+                if len(cell_books) != len(cell_book_ids):
+                    return self._error("book_not_found", "Alguna casella del bingo referencia un llibre inexistent.", status=404)
+                commands.append((0, 0, {
+                    "name": cell_name,
+                    "sequence": int(item.get("sequence") or item.get("ordre") or index * 10),
+                    "descripcio": item.get("descripcio") or item.get("description") or False,
+                    "llibre_ids": [(6, 0, cell_books.ids)],
+                }))
+            repte.write({"bingo_casella_ids": commands})
+
+        return self._json({
+            "ok": True,
+            "repte": self._serialize_repte(repte),
+        })
+
+    @http.route("/joc_lector/api/alumne/reptes", type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*")
+    def alumne_reptes(self, **kwargs):
+        alumne, error = self._student_or_401()
+        if error:
+            return error
+
+        today = fields.Date.context_today(request.env.user)
+        Repte = request.env["joc.lector.repte"].sudo()
+        reptes = Repte.search([
+            ("active", "=", True),
+            ("data_inici", "<=", today),
+            "|",
+            ("data_fi", "=", False),
+            ("data_fi", ">=", today),
+            "|",
+            ("classe_id", "=", alumne.current_classe_id.id if alumne.current_classe_id else False),
+            "|",
+            ("classe_id", "=", False),
+            ("centre_id", "=", alumne.current_classe_id.centre_id.id if alumne.current_classe_id else False),
+        ], order="data_inici desc, id desc", limit=500)
+        classe = alumne.current_classe_id
+        centre = classe.centre_id if classe else False
+        reptes = reptes.filtered(lambda repte: (
+            (repte.classe_id and classe and repte.classe_id.id == classe.id)
+            or (not repte.classe_id and (not repte.centre_id or (centre and repte.centre_id.id == centre.id)))
+        ))
+
+        return self._json({
+            "ok": True,
+            "count": len(reptes),
+            "reptes": [self._serialize_repte(repte, alumne=alumne) for repte in reptes],
+        })
 
     @http.route("/joc_lector/api/alumne/ranking/meu", type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*")
     def ranking_meu(self, **kwargs):
@@ -1720,6 +2089,16 @@ class JocLectorApiV2Controller(http.Controller):
         if error:
             return error
 
+        matricules = request.env["joc.lector.matricula"].sudo().search([
+            ("classe_id", "=", classe.id),
+            ("state", "=", "active"),
+        ])
+        if matricules:
+            matricules.write({
+                "state": "closed",
+                "date_end": fields.Date.context_today(request.env.user),
+            })
+
         classe.sudo().write({"active": False})
         if classe in profile.classe_ids:
             profile.sudo().write({"classe_ids": [(3, classe.id)]})
@@ -1727,6 +2106,7 @@ class JocLectorApiV2Controller(http.Controller):
         return self._json({
             "ok": True,
             "message": "Classe desactivada correctament.",
+            "closed_matricules": len(matricules),
             "classe": {
                 "id": classe.id,
                 "server_id": classe.id,

@@ -32,6 +32,13 @@
         <field name="domain_force">[('centre_id','in', user.joc_lector_professor_ids.centre_id.ids)]</field>
     </record>
 
+    <record id="rule_joc_lector_classe_admin_all" model="ir.rule">
+        <field name="name">Joc Lector classe admin sistema</field>
+        <field name="model_id" ref="model_joc_lector_classe"/>
+        <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+
     <record id="rule_joc_lector_lectura_professor" model="ir.rule">
         <field name="name">Joc Lector lectura professor</field>
         <field name="model_id" ref="model_joc_lector_lectura"/>
@@ -44,6 +51,13 @@
         <field name="model_id" ref="model_joc_lector_lectura"/>
         <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin_centre'))]"/>
         <field name="domain_force">[('centre_id','in', user.joc_lector_professor_ids.centre_id.ids)]</field>
+    </record>
+
+    <record id="rule_joc_lector_lectura_admin_all" model="ir.rule">
+        <field name="name">Joc Lector lectura admin sistema</field>
+        <field name="model_id" ref="model_joc_lector_lectura"/>
+        <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
     </record>
 
     <record id="rule_joc_lector_alumne_professor" model="ir.rule">
@@ -60,11 +74,25 @@
         <field name="domain_force">[('centre_actual_id','in', user.joc_lector_professor_ids.centre_id.ids)]</field>
     </record>
 
+    <record id="rule_joc_lector_alumne_admin_all" model="ir.rule">
+        <field name="name">Joc Lector alumne admin sistema</field>
+        <field name="model_id" ref="model_joc_lector_alumne"/>
+        <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+
     <record id="rule_joc_lector_professor_solicitud_admin_centre" model="ir.rule">
         <field name="name">Joc Lector solicitud professor admin centre</field>
         <field name="model_id" ref="model_joc_lector_professor_solicitud"/>
         <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin_centre'))]"/>
         <field name="domain_force">[('centre_id','in', user.joc_lector_professor_ids.centre_id.ids)]</field>
+    </record>
+
+    <record id="rule_joc_lector_professor_solicitud_admin_all" model="ir.rule">
+        <field name="name">Joc Lector solicitud professor admin sistema</field>
+        <field name="model_id" ref="model_joc_lector_professor_solicitud"/>
+        <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
     </record>
 
     <record id="rule_joc_lector_professor_invitation_admin_centre" model="ir.rule">
@@ -74,10 +102,24 @@
         <field name="domain_force">[('centre_id','in', user.joc_lector_professor_ids.centre_id.ids)]</field>
     </record>
 
+    <record id="rule_joc_lector_professor_invitation_admin_all" model="ir.rule">
+        <field name="name">Joc Lector invitacio professor admin sistema</field>
+        <field name="model_id" ref="model_joc_lector_professor_invitation"/>
+        <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+
     <record id="rule_joc_lector_professor_centre_admin_centre" model="ir.rule">
         <field name="name">Joc Lector professor centre admin centre</field>
         <field name="model_id" ref="model_joc_lector_professor_centre"/>
         <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin_centre'))]"/>
         <field name="domain_force">[('centre_id','in', user.joc_lector_professor_ids.centre_id.ids)]</field>
+    </record>
+
+    <record id="rule_joc_lector_professor_centre_admin_all" model="ir.rule">
+        <field name="name">Joc Lector professor centre admin sistema</field>
+        <field name="model_id" ref="model_joc_lector_professor_centre"/>
+        <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
     </record>
 </odoo>

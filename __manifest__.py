@@ -44,6 +44,7 @@ Mòdul per a gestionar:
         "views/joc_repte_views.xml",
         "views/joc_punts_moviment_views.xml",
         "views/joc_lector_menu.xml",
+        "views/joc_book_import_wizard_views.xml",
         "views/joc_public_templates.xml",
         "data/joc_mail_templates.xml",
     ],
