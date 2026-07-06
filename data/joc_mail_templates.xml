@@ -77,7 +77,12 @@
             <field name="body_html" type="html">
                 <div>
                     <p>La teua sollicitud d'acces al centre <strong><t t-out="ctx.get('centre_name') or object.centre_id.name or ''"/></strong> ha sigut acceptada.</p>
-                    <p>Ja pots continuar amb la configuracio docent del Joc Lector.</p>
+                    <p>Ja pots accedir a la gestio docent de Joc Lector amb el teu correu i este codi temporal:</p>
+                    <p style="font-size:1.4em;font-weight:bold;letter-spacing:4px;text-align:center;padding:12px 0;background:#f0f0f0;border-radius:6px;">
+                        <t t-out="ctx.get('professor_code') or '---'"/>
+                    </p>
+                    <p style="color:#666;">Aquest codi caduca el <strong><t t-out="ctx.get('code_expires_display') or ''"/></strong>.</p>
+                    <p style="color:#666;">Si no has demanat este acces, pots ignorar este correu.</p>
                 </div>
             </field>
             <field name="auto_delete" eval="True"/>

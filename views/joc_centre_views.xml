@@ -47,6 +47,7 @@
                             <field name="admin_login_blocked_until" readonly="1"/>
                             <field name="ranking_public"/>
                             <field name="web_publica_activa"/>
+                            <field name="notify_teacher_access_request_email" groups="joc_lector.group_joc_lector_admin,joc_lector.group_joc_lector_admin_centre"/>
                         </group>
                     </group>
                     <notebook>

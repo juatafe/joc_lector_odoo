@@ -165,6 +165,8 @@ class JocLectorInstitutionalApiController(http.Controller):
             "ranking_public_actiu": centre.ranking_public,
             "ranquingPublicActiu": centre.ranking_public,
             "web_publica_activa": centre.web_publica_activa,
+            "notify_teacher_access_request_email": centre.notify_teacher_access_request_email,
+            "notifyTeacherAccessRequestEmail": centre.notify_teacher_access_request_email,
             "estat": centre.estat,
             "admin_verified": centre.admin_verified,
         }
@@ -244,6 +246,8 @@ class JocLectorInstitutionalApiController(http.Controller):
                 "ranking_public_actiu": centre.ranking_public,
                 "ranquingPublicActiu": centre.ranking_public,
                 "web_publica_activa": centre.web_publica_activa,
+                "notify_teacher_access_request_email": centre.notify_teacher_access_request_email,
+                "notifyTeacherAccessRequestEmail": centre.notify_teacher_access_request_email,
             },
             "estadistiques_publiques": self._centre_public_stats(centre),
             "professorat": [self._serialize_professor(p) for p in professors],
@@ -668,6 +672,10 @@ class JocLectorInstitutionalApiController(http.Controller):
             vals["ranking_public"] = self._as_bool(self._param_raw("ranquingPublicActiu"), centre.ranking_public)
         if self._has_param("web_publica_activa"):
             vals["web_publica_activa"] = self._as_bool(self._param_raw("web_publica_activa"), centre.web_publica_activa)
+        if self._has_param("notify_teacher_access_request_email"):
+            vals["notify_teacher_access_request_email"] = self._as_bool(self._param_raw("notify_teacher_access_request_email"), centre.notify_teacher_access_request_email)
+        if self._has_param("notifyTeacherAccessRequestEmail"):
+            vals["notify_teacher_access_request_email"] = self._as_bool(self._param_raw("notifyTeacherAccessRequestEmail"), centre.notify_teacher_access_request_email)
 
         if vals:
             centre.write(vals)
@@ -681,6 +689,8 @@ class JocLectorInstitutionalApiController(http.Controller):
                 "ranking_public_actiu": centre.ranking_public,
                 "ranquingPublicActiu": centre.ranking_public,
                 "web_publica_activa": centre.web_publica_activa,
+                "notify_teacher_access_request_email": centre.notify_teacher_access_request_email,
+                "notifyTeacherAccessRequestEmail": centre.notify_teacher_access_request_email,
             },
         })
 
@@ -840,22 +850,30 @@ class JocLectorInstitutionalApiController(http.Controller):
                 mail_info["primary_sent"] = bool(mail_info["primary_mail_id"])
 
                 if centre.email_oficial and centre.email_oficial != primary_email:
-                    courtesy_ctx = dict(template_ctx, courtesy_copy=True)
-                    try:
-                        mail_info["courtesy_mail_id"] = self._send_template(
-                            "joc_lector.mail_template_joc_lector_professor_pending",
-                            solicitud,
-                            ctx=courtesy_ctx,
-                            email_to=centre.email_oficial,
-                            subject="Joc Lector: copia de cortesia - nova sollicitud de professorat",
-                        )
-                        mail_info["courtesy_sent"] = bool(mail_info["courtesy_mail_id"])
-                    except Exception as exc:
-                        mail_info["courtesy_error"] = str(exc)
-                        _logger.exception(
-                            "Could not send courtesy professor request email for solicitud %s to %s",
+                    if centre.notify_teacher_access_request_email:
+                        courtesy_ctx = dict(template_ctx, courtesy_copy=True)
+                        try:
+                            mail_info["courtesy_mail_id"] = self._send_template(
+                                "joc_lector.mail_template_joc_lector_professor_pending",
+                                solicitud,
+                                ctx=courtesy_ctx,
+                                email_to=centre.email_oficial,
+                                subject="Joc Lector: copia de cortesia - nova sollicitud de professorat",
+                            )
+                            mail_info["courtesy_sent"] = bool(mail_info["courtesy_mail_id"])
+                        except Exception as exc:
+                            mail_info["courtesy_error"] = str(exc)
+                            _logger.exception(
+                                "Could not send courtesy professor request email for solicitud %s to %s",
+                                solicitud.id,
+                                centre.email_oficial,
+                            )
+                    else:
+                        mail_info["courtesy_skipped"] = True
+                        _logger.info(
+                            "Courtesy email skipped for solicitud %s (centre %s): notify_teacher_access_request_email is False",
                             solicitud.id,
-                            centre.email_oficial,
+                            centre.id,
                         )
         except Exception as exc:
             _logger.exception(
@@ -872,7 +890,10 @@ class JocLectorInstitutionalApiController(http.Controller):
 
         message = "Sol.licitud enviada. Queda pendent d'aprovacio del centre."
         if centre.tic_email:
-            message = "Sol.licitud enviada al contacte TIC. El centre rep una copia de cortesia."
+            if centre.notify_teacher_access_request_email:
+                message = "Sol.licitud enviada al contacte TIC. El centre rep una copia de cortesia."
+            else:
+                message = "Sol.licitud enviada al contacte TIC. L'avís de cortesia al correu oficial està desactivat."
 
         return self._json({
             "ok": True,
@@ -998,10 +1019,15 @@ class JocLectorInstitutionalApiController(http.Controller):
                     professor = solicitud.action_acceptar(centre, rol=rol)
                 except ValidationError as exc:
                     return self._error("limit_exceeded", str(exc), status=409)
+                raw_code, auth_code = request.env["joc.lector.professor.auth.code"].sudo().create_for_professor(professor)
                 self._send_template(
                     "joc_lector.mail_template_joc_lector_professor_accepted",
                     solicitud,
-                    ctx={"centre_name": solicitud.centre_id.name},
+                    ctx={
+                        "centre_name": solicitud.centre_id.name,
+                        "professor_code": raw_code,
+                        "code_expires_display": self._format_datetime_local(auth_code.date_expires),
+                    },
                     email_to=solicitud.professor_email,
                 )
                 return self._json({
@@ -1152,10 +1178,15 @@ class JocLectorInstitutionalApiController(http.Controller):
                 status=409,
             )
 
+        raw_code, auth_code = request.env["joc.lector.professor.auth.code"].sudo().create_for_professor(professor)
         self._send_template(
             "joc_lector.mail_template_joc_lector_professor_accepted",
             solicitud,
-            ctx={"centre_name": solicitud.centre_id.name},
+            ctx={
+                "centre_name": solicitud.centre_id.name,
+                "professor_code": raw_code,
+                "code_expires_display": self._format_datetime_local(auth_code.date_expires),
+            },
             email_to=solicitud.professor_email,
         )
 

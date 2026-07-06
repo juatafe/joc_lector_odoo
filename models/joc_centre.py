@@ -60,6 +60,11 @@ class JocLectorCentre(models.Model):
     admin_login_blocked_until = fields.Datetime(string="Login bloquejat fins")
     ranking_public = fields.Boolean(string="Rànquing públic", default=False)
     web_publica_activa = fields.Boolean(string="Web pública activa", default=False)
+    notify_teacher_access_request_email = fields.Boolean(
+        string="Notificar per correu sol·licituds d'accés docent",
+        default=True,
+        help="Les sol·licituds continuaran apareixent en el panell de gestió encara que desactives este avís.",
+    )
     active = fields.Boolean(default=True)
     actiu = fields.Boolean(
         string="Actiu",
