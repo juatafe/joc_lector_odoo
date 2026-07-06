@@ -5,6 +5,9 @@
         <field name="model">joc.lector.llibre</field>
         <field name="arch" type="xml">
             <tree>
+                <header>
+                    <button name="%(action_joc_lector_book_import_wizard)d" string="Cerca assistida" type="action" class="btn-primary"/>
+                </header>
                 <field name="name"/>
                 <field name="autor"/>
                 <field name="isbn"/>
@@ -26,6 +29,9 @@
         <field name="arch" type="xml">
             <form>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="%(action_joc_lector_book_import_wizard)d" string="Cerca assistida" type="action" class="oe_stat_button" icon="fa-search"/>
+                    </div>
                     <group>
                         <group>
                             <field name="name"/>

@@ -9,6 +9,8 @@ from odoo import fields, http
 from odoo.exceptions import ValidationError
 from odoo.http import Response, request
 
+from ..services.book_lookup_service import lookup_books
+
 
 JOC_LECTOR_EMAIL_FROM = "Joc Lector <joc-lector@provestalens.es>"
 MAX_ALUMNES_PER_CLASSE = 40
@@ -1441,6 +1443,25 @@ class JocLectorApiV2Controller(http.Controller):
         data = [self._serialize_book_catalog(llibre) for llibre in llibres]
 
         return self._json({"ok": True, "count": len(data), "cataleg": data})
+
+    @http.route([
+        "/lectures/api/books/lookup",
+        "/joc_lector/api/professor/llibres/lookup",
+        "/joc_lector/api/professor/books/lookup",
+    ], type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def professor_books_lookup(self, **kwargs):
+        _profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+
+        result = lookup_books(
+            isbn=self._text_or_none(self._param("isbn")),
+            title=self._text_or_none(self._param("title") or self._param("titol")),
+            author=self._text_or_none(self._param("author") or self._param("autor")),
+            q=self._text_or_none(self._param("q") or self._param("query")),
+            max_results=int(self._param("max") or self._param("limit") or 5),
+        )
+        return self._json(result)
 
     @http.route("/joc_lector/api/professor/reptes", type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*")
     def professor_reptes(self, **kwargs):

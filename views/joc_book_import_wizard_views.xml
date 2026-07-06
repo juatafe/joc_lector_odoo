@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_joc_lector_book_import_wizard_form" model="ir.ui.view">
+        <field name="name">joc.lector.book.import.wizard.form</field>
+        <field name="model">joc.lector.book.import.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Cerca assistida de llibres">
+                <group invisible="state != 'form'">
+                    <group>
+                        <field name="isbn" placeholder="9788491221470"/>
+                        <field name="title" placeholder="El fantasma del profesor de matemáticas"/>
+                        <field name="author" placeholder="Brian Bones"/>
+                        <field name="q" placeholder="Cerca lliure"/>
+                        <field name="max_results"/>
+                    </group>
+                    <footer>
+                        <button name="action_search" string="Buscar" type="object" class="btn-primary"/>
+                        <button string="Cancel·lar" class="btn-secondary" special="cancel"/>
+                    </footer>
+                </group>
+                <group invisible="state != 'results'">
+                    <field name="result_count" readonly="1"/>
+                    <group string="Resultats">
+                        <field name="result_json" widget="json" readonly="1" nolabel="1"/>
+                    </group>
+                    <group string="Selecciona un resultat per importar" attrs="{'invisible': [('result_count', '=', 0)]}">
+                        <field name="selected_book_isbn" placeholder="ISBN"/>
+                        <field name="selected_book_title" placeholder="Títol"/>
+                        <field name="selected_book_author" placeholder="Autor"/>
+                        <field name="selected_book_publisher" placeholder="Editorial"/>
+                        <field name="selected_book_year" placeholder="Any"/>
+                        <field name="selected_book_pages" placeholder="Pàgines"/>
+                        <field name="selected_book_subjects" placeholder="Matèries"/>
+                        <field name="selected_book_cover_url" placeholder="URL portada"/>
+                    </group>
+                    <footer>
+                        <button name="action_import_book" string="Crear llibre" type="object" class="btn-primary" attrs="{'invisible': [('selected_book_title', '=', False)]}"/>
+                        <button name="action_search_again" string="Nova cerca" type="object" class="btn-secondary"/>
+                        <button string="Tancar" class="btn-secondary" special="cancel"/>
+                    </footer>
+                </group>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_joc_lector_book_import_wizard" model="ir.actions.act_window">
+        <field name="name">Cerca assistida de llibres</field>
+        <field name="res_model">joc.lector.book.import.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>
