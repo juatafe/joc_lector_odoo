@@ -1349,6 +1349,9 @@ class JocLectorApiV2Controller(http.Controller):
             "id": llibre.id,
             "titol": llibre.name,
             "name": llibre.name,
+            "llibreId": llibre.id,
+            "llibre_id": llibre.id,
+            "cataleg_id": llibre.id,
             "autor": self._text_or_none(llibre.autor),
             "isbn": self._text_or_none(llibre.isbn),
             "editorial": self._text_or_none(llibre.editorial),
@@ -1375,6 +1378,12 @@ class JocLectorApiV2Controller(http.Controller):
             "valoracio_mitjana": llibre.valoracio_mitjana,
             "actiu": llibre.active,
             "active": llibre.active,
+            "seguimentActiu": False,
+            "pendentRevisio": False,
+            "dataCreacio": llibre.create_date,
+            "created_at": llibre.create_date,
+            "dataActualitzacio": llibre.write_date or llibre.create_date,
+            "updated_at": llibre.write_date or llibre.create_date,
         }
 
     def _ids_from_value(self, value):

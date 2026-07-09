@@ -113,6 +113,9 @@ class JocLectorApiController(http.Controller):
             "id": llibre.id,
             "name": llibre.name,
             "titol": llibre.name,
+            "llibreId": llibre.id,
+            "llibre_id": llibre.id,
+            "cataleg_id": llibre.id,
             "autor": llibre.autor,
             "isbn": llibre.isbn,
             "editorial": llibre.editorial,
@@ -131,6 +134,16 @@ class JocLectorApiController(http.Controller):
             "lectura_count": llibre.lectura_count,
             "ressenya_count": llibre.ressenya_count,
             "valoracio_mitjana": llibre.valoracio_mitjana,
+            "totalRessenyes": llibre.ressenya_count,
+            "sumaValoracions": int(round((llibre.valoracio_mitjana or 0.0) * (llibre.ressenya_count or 0))),
+            "actiu": llibre.active,
+            "active": llibre.active,
+            "seguimentActiu": False,
+            "pendentRevisio": False,
+            "dataCreacio": llibre.create_date,
+            "created_at": llibre.create_date,
+            "dataActualitzacio": llibre.write_date or llibre.create_date,
+            "updated_at": llibre.write_date or llibre.create_date,
         }
 
     def _serialize_lectura(self, lectura):
