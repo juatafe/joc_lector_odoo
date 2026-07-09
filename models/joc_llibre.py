@@ -47,6 +47,25 @@ class JocLectorLlibre(models.Model):
 
     portada_1920 = fields.Image(string="Portada")
     slug = fields.Char(string="Slug públic", copy=False, index=True)
+    owner_professor_id = fields.Many2one(
+        "joc.lector.professor",
+        string="Professor/a propietari",
+        ondelete="set null",
+        index=True,
+        tracking=True,
+    )
+    origin_classe_id = fields.Many2one(
+        "joc.lector.classe",
+        string="Classe origen",
+        ondelete="set null",
+        index=True,
+    )
+    origin_alumne_id = fields.Many2one(
+        "joc.lector.alumne",
+        string="Alumne origen",
+        ondelete="set null",
+        index=True,
+    )
 
     lectura_ids = fields.One2many(
         "joc.lector.lectura",

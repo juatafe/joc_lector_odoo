@@ -15,6 +15,7 @@
                 <field name="idioma"/>
                 <field name="nivell_recomanat"/>
                 <field name="categoria"/>
+                <field name="owner_professor_id"/>
                 <field name="lectura_count"/>
                 <field name="ressenya_count"/>
                 <field name="valoracio_mitjana"/>
@@ -47,6 +48,9 @@
                             <field name="edat_recomanada"/>
                             <field name="slug" readonly="1"/>
                             <field name="active"/>
+                            <field name="owner_professor_id" readonly="1"/>
+                            <field name="origin_classe_id" readonly="1"/>
+                            <field name="origin_alumne_id" readonly="1"/>
                         </group>
                         <group>
                             <field name="portada_1920" widget="image"/>

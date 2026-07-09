@@ -895,7 +895,7 @@ class JocLectorApiV2Controller(http.Controller):
 
         return vals
 
-    def _resolve_or_create_book(self, item):
+    def _resolve_or_create_book(self, item, alumne=None):
         Llibre = request.env["joc.lector.llibre"].sudo()
         isbn = (self._item_get(item, ["isbn"]) or "").strip()
         titol = (self._item_get(item, ["titol", "name"]) or "").strip() or "Llibre sense títol"
@@ -937,6 +937,12 @@ class JocLectorApiV2Controller(http.Controller):
             "name": titol,
             "active": True,
         }
+        if alumne:
+            current_class = alumne.current_classe_id
+            vals.update({
+                "origin_alumne_id": alumne.id,
+                "origin_classe_id": current_class.id if current_class else False,
+            })
         vals.update(book_vals)
         return Llibre.create(vals)
 
@@ -1089,7 +1095,7 @@ class JocLectorApiV2Controller(http.Controller):
             class_id = alumne.current_classe_id.id if alumne.current_classe_id else False
             server_id = self._item_get(item, ["serverId", "server_id"])
             client_uid = self._text_or_none(self._item_get(item, ["clientUid", "client_uid"])) or False
-            llibre = self._resolve_or_create_book(item)
+            llibre = self._resolve_or_create_book(item, alumne=alumne)
             state = self._state_from_client(self._item_get(item, ["estat", "state"]))
             estat_validacio_in = self._validation_from_client(
                 self._item_get(item, ["estatValidacio", "estat_validacio"]),
@@ -1345,6 +1351,8 @@ class JocLectorApiV2Controller(http.Controller):
         tags = [value for value in [self._text_or_none(llibre.categoria)] if value]
         total_ressenyes = llibre.ressenya_count or 0
         suma_valoracions = int(round((llibre.valoracio_mitjana or 0.0) * total_ressenyes))
+        owner = llibre.owner_professor_id
+        owner_email = self._text_or_none(owner.user_id.email or owner.user_id.login) if owner else None
         return {
             "id": llibre.id,
             "titol": llibre.name,
@@ -1380,6 +1388,12 @@ class JocLectorApiV2Controller(http.Controller):
             "active": llibre.active,
             "seguimentActiu": False,
             "pendentRevisio": False,
+            "creatPer": owner_email,
+            "owner_professor_id": owner.id or None,
+            "ownerProfessorId": owner.id or None,
+            "ownerProfessorName": self._text_or_none(owner.name) if owner else None,
+            "origin_classe_id": llibre.origin_classe_id.id or None,
+            "originClasseId": llibre.origin_classe_id.id or None,
             "dataCreacio": llibre.create_date,
             "created_at": llibre.create_date,
             "dataActualitzacio": llibre.write_date or llibre.create_date,
@@ -1481,6 +1495,70 @@ class JocLectorApiV2Controller(http.Controller):
             ("centre_id", "=", profile.centre_id.id),
         ]
 
+    def _book_delete_allowed_for_professor(self, llibre, profile):
+        if not llibre or not profile:
+            return False
+
+        if profile.rol in ("admin_sistema", "admin_centre"):
+            return True
+
+        if llibre.owner_professor_id and llibre.owner_professor_id == profile:
+            return True
+
+        classes = self._professor_classes(profile)
+        if llibre.origin_classe_id and llibre.origin_classe_id in classes:
+            return True
+
+        return bool(request.env["joc.lector.lectura"].sudo().search_count([
+            ("llibre_id", "=", llibre.id),
+            ("classe_id", "in", classes.ids or [0]),
+        ]))
+
+    def _book_proposal_recipient(self, llibre, profile):
+        owner = llibre.owner_professor_id
+        if owner:
+            email = self._text_or_none(owner.user_id.email or owner.user_id.login)
+            if email:
+                return email
+
+        centre = llibre.origin_classe_id.centre_id or profile.centre_id
+        return self._text_or_none(centre.tic_email or centre.email_oficial)
+
+    def _send_book_delete_proposal_email(self, llibre, profile, reason):
+        email_to = self._book_proposal_recipient(llibre, profile)
+        if not email_to:
+            return False
+
+        professor_email = self._text_or_none(profile.user_id.email or profile.user_id.login) or ""
+        owner = llibre.owner_professor_id
+        owner_name = self._text_or_none(owner.name) if owner else "responsable del catàleg"
+        reason_html = html.escape(reason or "Sense motiu indicat.")
+        body = """
+            <p>Hola,</p>
+            <p><strong>%s</strong> proposa retirar del catàleg el llibre <strong>%s</strong>.</p>
+            <p><strong>Motiu:</strong><br/>%s</p>
+            <p>Professor/a sol·licitant: %s (%s)</p>
+            <p>Destinatari/ària responsable: %s</p>
+            <p>Entra a Odoo per revisar la fitxa abans d'arxivar-la o mantindre-la activa.</p>
+        """ % (
+            html.escape(profile.name or ""),
+            html.escape(llibre.name or ""),
+            reason_html,
+            html.escape(profile.name or ""),
+            html.escape(professor_email),
+            html.escape(owner_name),
+        )
+
+        mail = request.env["mail.mail"].sudo().create({
+            "subject": "Proposta d'eliminació de llibre: %s" % (llibre.name or ""),
+            "body_html": body,
+            "email_from": JOC_LECTOR_EMAIL_FROM,
+            "email_to": email_to,
+            "auto_delete": True,
+        })
+        mail.sudo().send()
+        return True
+
     @http.route([
         "/joc_lector/api/professor/llibre/guardar",
         "/joc_lector/api/professor/cataleg/guardar",
@@ -1524,11 +1602,80 @@ class JocLectorApiV2Controller(http.Controller):
                 llibre.write(vals)
             else:
                 vals.setdefault("active", True)
+                vals.setdefault("owner_professor_id", profile.id)
                 llibre = Llibre.create(vals)
 
         return self._json({
             "ok": True,
             "llibre": self._serialize_book_catalog(llibre),
+        })
+
+    @http.route([
+        "/joc_lector/api/professor/llibre/eliminar",
+        "/joc_lector/api/professor/cataleg/eliminar",
+    ], type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def professor_llibre_eliminar(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+
+        llibre_id = self._param("id") or self._param("llibre_id") or self._param("llibreId")
+        try:
+            llibre_id = int(llibre_id)
+        except Exception:
+            return self._error("missing_book_id", "Cal indicar el llibre a eliminar.", status=400)
+
+        llibre = request.env["joc.lector.llibre"].sudo().search([("id", "=", llibre_id)], limit=1)
+        if not llibre:
+            return self._error("book_not_found", "No s'ha trobat el llibre.", status=404)
+
+        if not self._book_delete_allowed_for_professor(llibre, profile):
+            return self._error(
+                "book_delete_forbidden",
+                "No pots eliminar este llibre perquè pertany a un altre professor. Pots enviar-li una proposta d'eliminació.",
+                status=403,
+            )
+
+        llibre.write({"active": False})
+        return self._json({
+            "ok": True,
+            "deleted": True,
+            "archived": True,
+            "message": "Llibre retirat del catàleg.",
+        })
+
+    @http.route([
+        "/joc_lector/api/professor/llibre/proposar_eliminar",
+        "/joc_lector/api/professor/cataleg/proposar_eliminar",
+    ], type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def professor_llibre_proposar_eliminar(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+
+        llibre_id = self._param("id") or self._param("llibre_id") or self._param("llibreId")
+        try:
+            llibre_id = int(llibre_id)
+        except Exception:
+            return self._error("missing_book_id", "Cal indicar el llibre.", status=400)
+
+        llibre = request.env["joc.lector.llibre"].sudo().search([("id", "=", llibre_id)], limit=1)
+        if not llibre:
+            return self._error("book_not_found", "No s'ha trobat el llibre.", status=404)
+
+        reason = self._text_or_none(self._param("motiu") or self._param("reason") or self._param("message")) or ""
+        sent = self._send_book_delete_proposal_email(llibre, profile, reason)
+        if not sent:
+            return self._error(
+                "missing_recipient",
+                "No s'ha trobat cap email responsable per enviar la proposta.",
+                status=400,
+            )
+
+        return self._json({
+            "ok": True,
+            "sent": True,
+            "message": "S'ha enviat la proposta d'eliminació al responsable del llibre.",
         })
 
     @http.route("/joc_lector/api/cataleg", type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*")
