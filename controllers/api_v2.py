@@ -1463,6 +1463,20 @@ class JocLectorApiV2Controller(http.Controller):
         )
         return self._json(result)
 
+    @http.route([
+        "/joc_lector/api/books/lookup",
+        "/joc_lector/api/llibres/lookup",
+    ], type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def public_books_lookup(self, **kwargs):
+        result = lookup_books(
+            isbn=self._text_or_none(self._param("isbn")),
+            title=self._text_or_none(self._param("title") or self._param("titol")),
+            author=self._text_or_none(self._param("author") or self._param("autor")),
+            q=self._text_or_none(self._param("q") or self._param("query")),
+            max_results=int(self._param("max") or self._param("limit") or 5),
+        )
+        return self._json(result)
+
     @http.route("/joc_lector/api/professor/reptes", type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*")
     def professor_reptes(self, **kwargs):
         profile, error = self._professor_profile_or_403()
