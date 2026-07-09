@@ -36,6 +36,21 @@ class JocLectorAlumne(models.Model):
         index=True,
     )
 
+    passaport_exported_to_id = fields.Many2one(
+        "joc.lector.alumne",
+        string="Passaport exportat a",
+        copy=False,
+        ondelete="set null",
+    )
+    passaport_exported_at = fields.Datetime(
+        string="Data exportació passaport",
+        copy=False,
+    )
+    passaport_export_reason = fields.Text(
+        string="Motiu exportació passaport",
+        copy=False,
+    )
+
     avatar_128 = fields.Image(
         string="Avatar",
         max_width=128,
@@ -109,7 +124,7 @@ class JocLectorAlumne(models.Model):
     ]
 
     @api.model
-    def _generate_student_code(self, size=6):
+    def _generate_student_code(self, size=8):
         alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         return "".join(secrets.choice(alphabet) for _ in range(size))
 

@@ -974,7 +974,15 @@ class JocLectorApiV2Controller(http.Controller):
                 codi_classe = ""
 
         if codi_alumne:
-            alumne = Alumne.search([("codi_alumne", "=", codi_alumne), ("active", "=", True)], limit=1)
+            alumne_any = Alumne.with_context(active_test=False).search([("codi_alumne", "=", codi_alumne)], limit=1)
+            if alumne_any and not alumne_any.active and alumne_any.passaport_exported_to_id:
+                return self._error(
+                    "passport_exported",
+                    "Este passaport ja s'ha exportat a l'usuari %s. Entra amb el codi nou."
+                    % alumne_any.passaport_exported_to_id.codi_alumne,
+                    status=410,
+                )
+            alumne = alumne_any if alumne_any and alumne_any.active else False
             if not alumne:
                 return self._error("student_not_found", "No s'ha trobat cap alumne amb eixe codi.", status=404)
 
@@ -996,7 +1004,15 @@ class JocLectorApiV2Controller(http.Controller):
                 classe = matricula.classe_id
 
         if not alumne and app_uid:
-            alumne = Alumne.search([("app_uid", "=", app_uid)], limit=1)
+            alumne_any = Alumne.with_context(active_test=False).search([("app_uid", "=", app_uid)], limit=1)
+            if alumne_any and not alumne_any.active and alumne_any.passaport_exported_to_id:
+                return self._error(
+                    "passport_exported",
+                    "Este passaport ja s'ha exportat a l'usuari %s. Entra amb el codi nou."
+                    % alumne_any.passaport_exported_to_id.codi_alumne,
+                    status=410,
+                )
+            alumne = alumne_any if alumne_any and alumne_any.active else False
 
         if not classe:
             return self._error("class_not_found", "No s'ha trobat la classe.", status=404)
@@ -1199,42 +1215,106 @@ class JocLectorApiV2Controller(http.Controller):
             return self._error("import_code_not_found", "No s'ha trobat cap passaport amb este codi.", status=404)
         if origen.id == alumne.id:
             return self._error("same_student", "Este codi ja correspon al passaport actual.", status=409)
+        if origen.passaport_exported_to_id and not origen.active:
+            return self._error(
+                "passport_already_exported",
+                "Este passaport ja s'ha exportat a l'usuari %s."
+                % origen.passaport_exported_to_id.codi_alumne,
+                status=410,
+            )
 
         Lectura = request.env["joc.lector.lectura"].sudo()
         lectures_origen = Lectura.search([("alumne_id", "=", origen.id)], order="date_start asc, id asc")
         current_class = alumne.current_classe_id
-        imported = Lectura.browse()
+        preview = self._as_bool(
+            self._param_raw("preview", self._param_raw("dry_run", self._param_raw("dryRun", False))),
+            False,
+        )
+        source_matricula_count = request.env["joc.lector.matricula"].sudo().search_count([
+            ("alumne_id", "=", origen.id),
+            ("state", "=", "active"),
+        ])
 
-        for lectura in lectures_origen:
-            duplicate_domain = [
-                ("alumne_id", "=", alumne.id),
-                ("llibre_id", "=", lectura.llibre_id.id),
-            ]
-            if lectura.date_end:
-                duplicate_domain.append(("date_end", "=", lectura.date_end))
-            elif lectura.date_start:
-                duplicate_domain.append(("date_start", "=", lectura.date_start))
-
-            if Lectura.search_count(duplicate_domain):
-                continue
-
-            imported |= Lectura.create({
-                "alumne_id": alumne.id,
-                "classe_id": current_class.id if current_class else False,
-                "llibre_id": lectura.llibre_id.id,
-                "state": lectura.state,
-                "date_start": lectura.date_start,
-                "date_end": lectura.date_end,
-                "valoracio": lectura.valoracio,
-                "ressenya": lectura.ressenya,
-                "evidencia_url": lectura.evidencia_url,
-                "evidencia_text": lectura.evidencia_text,
-                "visible_publicament": lectura.visible_publicament,
-                "estat_validacio": lectura.estat_validacio,
-                "punts_generats": lectura.punts_generats,
-                "punts_obtinguts": lectura.punts_obtinguts,
-                "notes": "Importat del passaport %s." % origen.codi_alumne,
+        if preview:
+            return self._json({
+                "ok": True,
+                "preview": True,
+                "source_student_id": origen.id,
+                "source_code": origen.codi_alumne,
+                "target_student_id": alumne.id,
+                "target_code": alumne.codi_alumne,
+                "lectures_to_transfer": len(lectures_origen),
+                "active_enrolments_to_close": source_matricula_count,
+                "will_deactivate_source": True,
+                "message": "En confirmar, les lectures passaran a este passaport i el codi anterior quedarà exportat i sense accés.",
             })
+
+        note = "Passaport exportat a %s el %s." % (alumne.codi_alumne, fields.Datetime.now())
+        if lectures_origen:
+            for lectura in lectures_origen:
+                notes = (lectura.notes or "").strip()
+                vals = {
+                    "alumne_id": alumne.id,
+                    "classe_id": current_class.id if current_class else lectura.classe_id.id,
+                }
+                vals["notes"] = "%s\n\n%s" % (notes, note) if notes else note
+                lectura.with_context(skip_lectura_rewards=True).write(vals)
+
+        request.env["joc.lector.ressenya"].sudo().search([
+            ("alumne_id", "=", origen.id),
+        ]).write({
+            "alumne_id": alumne.id,
+            "classe_id": current_class.id if current_class else False,
+        })
+
+        Moviment = request.env["joc.lector.punts.moviment"].sudo()
+        Moviment.search([
+            ("alumne_id", "=", origen.id),
+        ]).write({
+            "alumne_id": alumne.id,
+            "classe_id": current_class.id if current_class else False,
+            "centre_id": current_class.centre_id.id if current_class and current_class.centre_id else False,
+        })
+
+        for lectura in lectures_origen.filtered(lambda item: item.estat_validacio == "acceptada"):
+            if not lectura.punts_generats and lectura.punts_obtinguts:
+                lectura.with_context(skip_lectura_rewards=True).write({
+                    "punts_generats": lectura.punts_obtinguts,
+                })
+            Moviment.create_from_lectura(lectura)
+
+        request.env["joc.lector.matricula"].sudo().search([
+            ("alumne_id", "=", origen.id),
+            ("state", "=", "active"),
+        ]).write({
+            "state": "closed",
+            "date_end": fields.Date.context_today(request.env.user),
+        })
+
+        request.env["joc.lector.auth.token"].sudo().search([
+            ("alumne_id", "=", origen.id),
+            ("active", "=", True),
+        ]).write({"active": False})
+
+        request.env["joc.lector.recovery.code"].sudo().search([
+            ("alumne_id", "=", origen.id),
+            ("active", "=", True),
+        ]).write({"active": False})
+
+        request.env["joc.lector.passaport"].sudo().search([
+            ("alumne_id", "=", origen.id),
+        ]).write({
+            "notes": note,
+        })
+
+        origen.write({
+            "active": False,
+            "passaport_exported_to_id": alumne.id,
+            "passaport_exported_at": fields.Datetime.now(),
+            "passaport_export_reason": note,
+        })
+
+        Moviment._refresh_passaport(alumne)
 
         passaport = request.env["joc.lector.passaport"].sudo().search([
             ("alumne_id", "=", alumne.id),
@@ -1242,15 +1322,20 @@ class JocLectorApiV2Controller(http.Controller):
 
         return self._json({
             "ok": True,
-            "imported_count": len(imported),
+            "preview": False,
+            "imported_count": len(lectures_origen),
+            "transferred_count": len(lectures_origen),
             "source_student_id": origen.id,
             "source_code": origen.codi_alumne,
+            "source_deactivated": True,
+            "source_active_enrolments_closed": source_matricula_count,
             "passaport": {
                 "punts": passaport.punts if passaport else 0,
                 "nivell": passaport.nivell if passaport else 1,
                 "llibres_llegits": passaport.llibres_llegits if passaport else 0,
             },
-            "lectures": [self._serialize_lectura(lectura) for lectura in imported],
+            "lectures": [self._serialize_lectura(lectura) for lectura in lectures_origen],
+            "message": "Passaport importat. El codi anterior queda exportat i ja no dona accés.",
         })
 
     def _serialize_book_catalog(self, llibre):
