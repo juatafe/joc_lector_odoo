@@ -20,11 +20,14 @@ class JocLectorApiController(http.Controller):
 
     def _json_response(self, data, status=200):
         body = json.dumps(data, ensure_ascii=False, default=str)
-        return Response(
+        response = Response(
             body,
             status=status,
             content_type="application/json; charset=utf-8",
         )
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        return response
 
     def _error(self, message, status=400, code="error"):
         return self._json_response(
@@ -109,10 +112,18 @@ class JocLectorApiController(http.Controller):
         return {
             "id": llibre.id,
             "name": llibre.name,
+            "titol": llibre.name,
             "autor": llibre.autor,
             "isbn": llibre.isbn,
             "editorial": llibre.editorial,
+            "pagines": llibre.pagines,
+            "pages": llibre.pagines,
             "any_publicacio": llibre.any_publicacio,
+            "anyPublicacio": llibre.any_publicacio,
+            "idioma": llibre.idioma,
+            "nivell_recomanat": llibre.nivell_recomanat,
+            "portada_url": llibre.portada_url,
+            "portadaUrl": llibre.portada_url,
             "categoria": llibre.categoria,
             "edat_recomanada": llibre.edat_recomanada,
             "resum": llibre.resum,
@@ -228,10 +239,15 @@ class JocLectorApiController(http.Controller):
             ("active", "=", True),
         ], order="name", limit=limit)
 
+        data = [self._serialize_llibre(llibre) for llibre in llibres]
+
         return self._json_response({
             "ok": True,
-            "count": len(llibres),
-            "llibres": [self._serialize_llibre(llibre) for llibre in llibres],
+            "count": len(data),
+            "total": len(data),
+            "llibres": data,
+            "cataleg": data,
+            "books": data,
         })
 
     @http.route(

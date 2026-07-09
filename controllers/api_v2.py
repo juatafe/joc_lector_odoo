@@ -20,11 +20,14 @@ _logger = logging.getLogger(__name__)
 
 class JocLectorApiV2Controller(http.Controller):
     def _json(self, payload, status=200):
-        return Response(
+        response = Response(
             json.dumps(payload, ensure_ascii=False, default=str),
             status=status,
             content_type="application/json; charset=utf-8",
         )
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        return response
 
     def _payload(self):
         raw = request.httprequest.data or b""
@@ -1527,7 +1530,14 @@ class JocLectorApiV2Controller(http.Controller):
 
         data = [self._serialize_book_catalog(llibre) for llibre in llibres]
 
-        return self._json({"ok": True, "count": len(data), "cataleg": data})
+        return self._json({
+            "ok": True,
+            "count": len(data),
+            "total": len(data),
+            "cataleg": data,
+            "llibres": data,
+            "books": data,
+        })
 
     @http.route([
         "/lectures/api/books/lookup",
