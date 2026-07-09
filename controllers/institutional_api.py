@@ -1009,7 +1009,7 @@ class JocLectorInstitutionalApiController(http.Controller):
         if solicitud:
             if decisio == "acceptar":
                 try:
-                    professor = solicitud.action_acceptar(centre, rol=rol)
+                    professor = solicitud.with_context(skip_solicitud_email=True).action_acceptar(centre, rol=rol)
                 except ValidationError as exc:
                     return self._error("limit_exceeded", str(exc), status=409)
                 raw_code, auth_code = request.env["joc.lector.professor.auth.code"].sudo().create_for_professor(professor)
@@ -1161,7 +1161,7 @@ class JocLectorInstitutionalApiController(http.Controller):
 
         rol = (self._param("rol") or "professor").strip()
         try:
-            professor = solicitud.action_acceptar(centre, rol=rol)
+            professor = solicitud.with_context(skip_solicitud_email=True).action_acceptar(centre, rol=rol)
         except ValidationError as exc:
             return self._error("limit_exceeded", str(exc), status=409)
         if not professor:

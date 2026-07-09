@@ -1,10 +1,15 @@
 # -*- coding: utf-8 -*-
 
 import hashlib
+import logging
 import secrets
 from datetime import timedelta
 
 from odoo import api, fields, models
+
+_logger = logging.getLogger(__name__)
+
+JOC_LECTOR_EMAIL_FROM = "Joc Lector <joc-lector@provestalens.es>"
 
 
 class JocLectorProfessorSolicitud(models.Model):
@@ -74,7 +79,50 @@ class JocLectorProfessorSolicitud(models.Model):
     def write(self, vals):
         if vals.get("professor_email"):
             vals["professor_email"] = self._normalize_email(vals["professor_email"])
-        return super().write(vals)
+        result = super().write(vals)
+
+        if vals.get("estat") == "acceptada" and not self.env.context.get("skip_solicitud_email"):
+            for solicitud in self.filtered(lambda s: s.estat == "acceptada" and s.professor_id):
+                solicitud._send_accepted_email()
+
+        return result
+
+    def _send_accepted_email(self):
+        self.ensure_one()
+        if not self.professor_id:
+            return
+
+        raw_code, auth_code = self.env["joc.lector.professor.auth.code"].sudo().create_for_professor(
+            self.professor_id
+        )
+        code_expires_display = fields.Datetime.context_timestamp(self, auth_code.date_expires).strftime(
+            "%d/%m/%Y %H:%M"
+        )
+
+        template = self.env.ref(
+            "joc_lector.mail_template_joc_lector_professor_accepted", raise_if_not_found=False
+        )
+        if not template:
+            _logger.error("Mail template not found: mail_template_joc_lector_professor_accepted")
+            return
+
+        template_ctx = {
+            "centre_name": self.centre_id.name,
+            "professor_code": raw_code,
+            "code_expires_display": code_expires_display,
+        }
+        template = template.sudo().with_context(**template_ctx)
+        email_values = {
+            "email_from": JOC_LECTOR_EMAIL_FROM,
+            "email_to": self.professor_email,
+        }
+        mail_id = template.send_mail(self.id, force_send=True, email_values=email_values)
+        _logger.info(
+            "Sent accepted email for solicitud(%s) to %s mail_id=%s",
+            self.id,
+            self.professor_email,
+            mail_id,
+        )
 
     def generate_action_tokens(self, hours=72):
         self.ensure_one()
