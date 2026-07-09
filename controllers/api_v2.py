@@ -2093,6 +2093,60 @@ class JocLectorApiV2Controller(http.Controller):
             "labels_sent": labels_sent,
         }, status=201 if created else 400)
 
+    @http.route("/joc_lector/api/professor/classe/alumnes", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def professor_classe_alumnes(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+
+        classe, error = self._professor_class_or_error(profile)
+        if error:
+            return error
+
+        alumnes = self._active_alumnes_for_class(classe)
+        if not alumnes:
+            return self._json({"ok": True, "alumnes": []})
+
+        matricules = {}
+        for mat in request.env["joc.lector.matricula"].sudo().search([
+            ("classe_id", "=", classe.id),
+            ("state", "=", "active"),
+            ("alumne_id", "in", alumnes.ids),
+        ]):
+            matricules[mat.alumne_id.id] = mat
+
+        serialized = []
+        for idx, alumne in enumerate(alumnes, start=1):
+            mat = matricules.get(alumne.id)
+            dataActivacio = ""
+            if mat and mat.date_start:
+                dataActivacio = str(mat.date_start)
+            serialized.append({
+                "ordre": idx,
+                "order": idx,
+                "position": idx,
+                "idLlista": "id%02d" % idx,
+                "studentLocalId": "id%02d" % idx,
+                "student_id": "id%02d" % idx,
+                "id_llista": "id%02d" % idx,
+                "name": alumne.name or "",
+                "usuari": alumne.name or "",
+                "nom_visible": alumne.name or "",
+                "alias": alumne.name or "",
+                "animal": alumne.name or "",
+                "codi_alumne": alumne.codi_alumne or "",
+                "codiAcces": alumne.codi_alumne or "",
+                "accessCode": alumne.codi_alumne or "",
+                "student_code": alumne.codi_alumne or "",
+                "app_uid": alumne.app_uid or "",
+                "actiu": True,
+                "active": True,
+                "dataActivacio": dataActivacio,
+                "activatedAt": dataActivacio,
+            })
+
+        return self._json({"ok": True, "alumnes": serialized})
+
     @http.route("/joc_lector/api/professor/classe/eliminar", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
     def professor_classe_eliminar(self, **kwargs):
         profile, error = self._professor_profile_or_403()
