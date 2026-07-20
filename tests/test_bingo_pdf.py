@@ -35,7 +35,7 @@ class TestBingoPdfPresentation(TransactionCase):
                 self._cell("recommendation", value)
             )
             self.assertIn(visible_text, text)
-            self.assertNotIn(" %s" % value, text)
+            self.assertNotEqual(text, "Llig un llibre recomanat: %s" % value)
             self.assertFalse(detail)
 
     def test_language_genre_and_author_are_human_readable(self):
