@@ -241,7 +241,9 @@ def normalize_openlibrary_search_item(item):
         "publish_date": year,
         "year": year,
         "pages": None,
-        "language": preferred_language(languages),
+        # This list belongs to the whole Open Library work, not to a specific
+        # edition. Only expose it as edition language when it is unambiguous.
+        "language": preferred_language(languages) if len(languages) == 1 else None,
         "languages": languages[:10],
         "subjects": subjects,
         "cover_url": "https://covers.openlibrary.org/b/id/%s-L.jpg" % cover_i if cover_i else None,
@@ -292,9 +294,7 @@ def normalize_book(book):
     result["isbn13"] = preferred_isbn(
         [result.get("isbn13")] + result["isbn"]
     )
-    result["language"] = preferred_language(
-        result.get("languages") or [result.get("language")]
-    )
+    result["language"] = preferred_language([result.get("language")])
     return result
 
 
