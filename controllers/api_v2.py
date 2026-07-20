@@ -1895,16 +1895,47 @@ class JocLectorApiV2Controller(http.Controller):
                 if not isinstance(item, dict):
                     continue
                 cell_name = self._text_or_none(item.get("name") or item.get("nom") or item.get("title")) or "Casella %s" % index
-                cell_book_ids = self._ids_from_value(item.get("llibre_ids") or item.get("llibreIds") or item.get("llibres"))
+                condition_type = item.get("condition_type") or "free"
+                condition_value = self._text_or_none(item.get("condition_value"))
+                allowed_types = {
+                    "book", "genre", "author", "language", "min_pages",
+                    "comic", "poetry", "recommendation", "free",
+                }
+                if condition_type not in allowed_types:
+                    return self._error("invalid_bingo_condition", "El tipus de condició de la casella %s no és vàlid." % index)
+                raw_book_ids = item.get("llibre_ids") or item.get("llibreIds") or item.get("llibres")
+                # Un llibre seleccionat temporalment no pot quedar ocult en una
+                # condició que ja no siga de llibre concret.
+                cell_book_ids = self._ids_from_value(raw_book_ids) if condition_type == "book" else []
                 cell_books = Llibre.search([("id", "in", cell_book_ids), ("active", "=", True)])
                 if len(cell_books) != len(cell_book_ids):
                     return self._error("book_not_found", "Alguna casella del bingo referencia un llibre inexistent.", status=404)
+                if condition_type == "book" and len(cell_books) != 1:
+                    return self._error(
+                        "bingo_book_required",
+                        "La casella %s necessita exactament un llibre concret." % index,
+                    )
+                if condition_type in ("genre", "author", "language", "recommendation", "free") and not condition_value:
+                    return self._error(
+                        "bingo_condition_value_required",
+                        "Falta configurar la condició de la casella %s." % index,
+                    )
+                if condition_type == "min_pages":
+                    try:
+                        valid_min_pages = int(condition_value or 0) > 0
+                    except (TypeError, ValueError):
+                        valid_min_pages = False
+                    if not valid_min_pages:
+                        return self._error(
+                            "invalid_bingo_min_pages",
+                            "El mínim de pàgines de la casella %s ha de ser un enter positiu." % index,
+                        )
                 commands.append((0, 0, {
                     "name": cell_name,
                     "sequence": int(item.get("sequence") or item.get("ordre") or index * 10),
                     "descripcio": item.get("descripcio") or item.get("description") or False,
-                    "condition_type": item.get("condition_type") or "free",
-                    "condition_value": item.get("condition_value") or False,
+                    "condition_type": condition_type,
+                    "condition_value": condition_value or False,
                     "required": self._as_bool(item.get("required"), True),
                     "llibre_ids": [(6, 0, cell_books.ids)],
                 }))
@@ -1925,9 +1956,21 @@ class JocLectorApiV2Controller(http.Controller):
                 if len(repte.bingo_casella_ids) != repte.bingo_rows * repte.bingo_columns:
                     repte.write({"status": "draft"})
                     return self._error("invalid_bingo_cell_count", "El nombre de caselles no coincidix amb les files i columnes.", status=409)
-                unconfigured = repte.bingo_casella_ids.filtered(
-                    lambda c: c.required and not (c.descripcio or c.condition_value or c.llibre_ids)
-                )
+                def _cell_configured(cell):
+                    if not cell.required:
+                        return True
+                    if cell.condition_type == "book":
+                        return len(cell.llibre_ids) == 1
+                    if cell.condition_type in ("comic", "poetry"):
+                        return True
+                    if cell.condition_type == "min_pages":
+                        try:
+                            return int(cell.condition_value or 0) > 0
+                        except (TypeError, ValueError):
+                            return False
+                    return bool((cell.condition_value or "").strip())
+
+                unconfigured = repte.bingo_casella_ids.filtered(lambda c: not _cell_configured(c))
                 if unconfigured:
                     repte.write({"status": "draft"})
                     return self._error("unconfigured_bingo_cells", "Hi ha caselles obligatòries sense configurar.", status=409)
@@ -1937,6 +1980,21 @@ class JocLectorApiV2Controller(http.Controller):
                 if repte.bingo_full_enabled and repte.bingo_full_points <= 0:
                     repte.write({"status": "draft"})
                     return self._error("invalid_full_prize", "El premi de cartó complet ha de tindre més de zero punts.", status=409)
+                for prefix in ("bingo_line", "bingo_full"):
+                    if not repte[prefix + "_enabled"]:
+                        continue
+                    mode = repte[prefix + "_award_mode"]
+                    scope = repte[prefix + "_scope"]
+                    if mode not in ("all", "first"):
+                        return self._error("invalid_prize_mode", "La modalitat del premi no és vàlida.", status=409)
+                    if mode == "first" and scope not in ("class", "centre", "challenge"):
+                        return self._error("invalid_prize_scope", "Cal seleccionar un àmbit vàlid.", status=409)
+                    if mode == "first" and repte.classe_id and scope != "class":
+                        return self._error(
+                            "incompatible_prize_scope",
+                            "Un repte publicat per a una classe només pot competir dins de cada classe.",
+                            status=409,
+                        )
             repte.write({
                 "published_at": repte.published_at or fields.Datetime.now(),
                 "finished_at": False,

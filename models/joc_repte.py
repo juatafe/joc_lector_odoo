@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 
+import unicodedata
+
 from odoo import api, fields, models
 
 
@@ -39,7 +41,7 @@ class JocLectorRepte(models.Model):
     bingo_line_points = fields.Integer(string="Punts per línia", default=0)
     bingo_line_award_mode = fields.Selection(
         [("all", "Totes les persones"), ("first", "Primera persona")],
-        default="first", required=True,
+        default="all", required=True,
     )
     bingo_line_scope = fields.Selection(
         [("class", "Classe"), ("centre", "Centre"), ("challenge", "Repte")],
@@ -49,7 +51,7 @@ class JocLectorRepte(models.Model):
     bingo_full_points = fields.Integer(string="Punts per cartó", default=0)
     bingo_full_award_mode = fields.Selection(
         [("all", "Totes les persones"), ("first", "Primera persona")],
-        default="first", required=True,
+        default="all", required=True,
     )
     bingo_full_scope = fields.Selection(
         [("class", "Classe"), ("centre", "Centre"), ("challenge", "Repte")],
@@ -186,21 +188,34 @@ class JocLectorRepteCasella(models.Model):
         llibre = lectura.llibre_id
         if self.llibre_ids:
             return llibre in self.llibre_ids
-        value = (self.condition_value or "").strip().lower()
+        def normalize(text):
+            return "".join(
+                char for char in unicodedata.normalize("NFKD", (text or "").lower())
+                if not unicodedata.combining(char)
+            )
+
+        value = normalize(self.condition_value).strip()
         if self.condition_type == "author":
-            return value in (llibre.autor or "").lower()
+            return value in normalize(llibre.autor)
         if self.condition_type == "language":
-            return value in (llibre.idioma or "").lower()
+            language = normalize(llibre.idioma)
+            aliases = {
+                "val": ("val", "valencia", "ca-valencia"),
+                "es": ("es", "castella", "spanish", "espanol"),
+                "en": ("en", "angles", "english"),
+                "fr": ("fr", "frances", "french"),
+            }
+            return any(alias == language or alias in language for alias in aliases.get(value, (value,)))
         if self.condition_type == "genre":
-            return value in (llibre.categoria or "").lower()
+            return value in normalize(llibre.categoria)
         if self.condition_type == "min_pages":
             try:
                 return llibre.pagines >= int(value)
             except (TypeError, ValueError):
                 return False
         if self.condition_type in ("comic", "poetry"):
-            needle = "còmic" if self.condition_type == "comic" else "poesia"
-            return needle in " ".join([llibre.categoria or "", llibre.name or ""]).lower()
+            needle = "comic" if self.condition_type == "comic" else "poesia"
+            return needle in normalize(" ".join([llibre.categoria or "", llibre.name or ""]))
         # Recomanació i condició lliure necessiten validació humana en futures
         # iteracions; de moment una lectura acceptada les pot completar.
         return self.condition_type in ("recommendation", "free")
