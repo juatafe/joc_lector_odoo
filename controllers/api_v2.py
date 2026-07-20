@@ -749,14 +749,13 @@ class JocLectorApiV2Controller(http.Controller):
             _logger.exception("Could not render Joc Lector PDF")
             return None
 
-    def _repte_cell_text(self, cell):
-        esc = lambda value: html.escape(str(value or ""))
+    def _repte_cell_display(self, cell):
         book = cell.llibre_ids[:1]
         if cell.condition_type == "book" and book:
-            return esc(book.titol), esc(getattr(book, "autor", False))
+            return book.name or "", getattr(book, "autor", False) or ""
 
         raw_value = (cell.condition_value or cell.descripcio or cell.name or "").strip()
-        value = esc(raw_value)
+        value = raw_value
         languages = {
             "val": "valencià",
             "ca": "català",
@@ -787,6 +786,11 @@ class JocLectorApiV2Controller(http.Controller):
         if cell.condition_type == "poetry":
             return "Llig un llibre de poesia.", ""
         return value, ""
+
+    def _repte_cell_text(self, cell):
+        """Escaped variant used only by the printable HTML renderer."""
+        title, detail = self._repte_cell_display(cell)
+        return html.escape(title), html.escape(detail)
 
     def _repte_print_html(self, repte, individual=False):
         esc = lambda value: html.escape(str(value or ""))
@@ -1692,19 +1696,87 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                 ids.append(item_id)
         return ids
 
-    def _serialize_repte_casella(self, casella, participacio=None):
+    def _serialize_repte_lectura_summary(self, lectura, compatible=True):
+        return {
+            "id": lectura.id,
+            "title": lectura.llibre_id.name,
+            "author": self._text_or_none(lectura.llibre_id.autor),
+            "book_id": lectura.llibre_id.id,
+            "validation_status": lectura.estat_validacio,
+            "reading_status": lectura.state,
+            "compatible": compatible,
+            "validation_date": lectura.data_validacio,
+        }
+
+    def _serialize_repte_casella(self, casella, participacio=None, index=0, columns=1):
         completed = bool(participacio and casella in participacio.bingo_casella_ids)
+        title, author = self._repte_cell_display(casella)
+        alumne = participacio.alumne_id if participacio else False
+        readings = request.env["joc.lector.lectura"].sudo().browse()
+        if alumne:
+            readings = request.env["joc.lector.lectura"].sudo().search([
+                ("alumne_id", "=", alumne.id),
+            ], order="id desc")
+        compatible = readings.filtered(lambda lectura: casella.matches_lectura(lectura))
+        linked = compatible.filtered(
+            lambda lectura: lectura in participacio.lectura_ids
+        )[:1] if participacio else False
+        candidate = linked or compatible[:1]
+        validation = candidate.estat_validacio if candidate else False
+        if completed:
+            status = "completed"
+            reason = "Lectura compatible revisada i acceptada."
+        elif validation == "pendent":
+            status = "in_review"
+            reason = "Hi ha una lectura compatible pendent de revisió."
+        elif validation == "cal_completar":
+            status = "needs_changes"
+            reason = "Cal ampliar o corregir la lectura compatible."
+        elif validation == "no_acceptada":
+            status = "rejected"
+            reason = "La lectura compatible no ha sigut acceptada."
+        else:
+            status = "pending"
+            reason = "Encara no hi ha cap lectura compatible vinculada."
+        book = casella.llibre_ids[:1]
         return {
             "id": casella.id,
             "name": casella.name,
             "nom": casella.name,
             "sequence": casella.sequence,
+            "order": index + 1,
+            "row": (index // max(columns, 1)) + 1,
+            "column": (index % max(columns, 1)) + 1,
+            "title": title,
+            "instruction": title,
             "descripcio": self._text_or_none(casella.descripcio),
             "condition_type": casella.condition_type,
             "condition_value": self._text_or_none(casella.condition_value),
+            "book_id": book.id or None,
+            "book": self._serialize_book_catalog(book) if book else None,
+            "author": author or (self._text_or_none(casella.condition_value) if casella.condition_type == "author" else None),
+            "genre": self._text_or_none(casella.condition_value) if casella.condition_type == "genre" else None,
+            "language": self._text_or_none(casella.condition_value) if casella.condition_type == "language" else None,
+            "min_pages": int(casella.condition_value) if casella.condition_type == "min_pages" and str(casella.condition_value or "").isdigit() else None,
+            "recommendation_type": self._text_or_none(casella.condition_value) if casella.condition_type == "recommendation" else None,
+            "custom_condition": self._text_or_none(casella.condition_value) if casella.condition_type == "free" else None,
             "required": casella.required,
+            "status": status,
+            "status_reason": reason,
             "completed": completed,
             "completada": completed,
+            "linked_reading": self._serialize_repte_lectura_summary(linked) if linked else None,
+            "completion_date": linked.data_validacio if completed and linked else None,
+            "compatible_readings": [
+                self._serialize_repte_lectura_summary(lectura)
+                for lectura in compatible
+            ],
+            "reading_candidates": [
+                self._serialize_repte_lectura_summary(
+                    lectura, compatible=lectura in compatible
+                )
+                for lectura in readings
+            ],
             "llibre_ids": casella.llibre_ids.ids,
             "llibres": [self._serialize_book_catalog(llibre) for llibre in casella.llibre_ids],
         }
@@ -1759,8 +1831,13 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             "llibre_ids": repte.llibre_ids.ids,
             "llibres": [self._serialize_book_catalog(llibre) for llibre in repte.llibre_ids],
             "bingo_caselles": [
-                self._serialize_repte_casella(casella, participacio=participacio)
-                for casella in repte.bingo_casella_ids
+                self._serialize_repte_casella(
+                    casella,
+                    participacio=participacio,
+                    index=index,
+                    columns=repte.bingo_columns,
+                )
+                for index, casella in enumerate(repte.bingo_casella_ids)
             ],
         }
         if participacio:
