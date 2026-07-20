@@ -17,6 +17,15 @@ d'àmbit evita que dos reintents o peticions simultànies adjudiquen el mateix
 premi. El moviment de punts també referencia el premi amb una restricció única.
 No s'utilitza l'hora ni l'estat local del dispositiu.
 
+Des de la versió `16.0.3.4.0`, els bingos nous usen una tarifa oficial
+versionada (`official_bingo`). Odoo calcula la recompensa segons la mida,
+la fita, la modalitat i l'àmbit, i guarda en el repte i en cada premi la tarifa,
+versió, punts i data del càlcul. Flutter només mostra esta instantània.
+
+Els reptes anteriors conserven `reward_policy = legacy_manual`: els punts
+històrics no es recalculen ni es retiren. Una actualització futura de la tarifa
+tampoc modifica premis ja concedits.
+
 ## Actualització
 
 Abans d'actualitzar producció, feu una còpia de PostgreSQL. Després actualitzeu

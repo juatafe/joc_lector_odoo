@@ -3,6 +3,7 @@
 import unicodedata
 
 from odoo import api, fields, models
+from odoo.exceptions import ValidationError
 
 
 class JocLectorRepte(models.Model):
@@ -60,6 +61,13 @@ class JocLectorRepte(models.Model):
     bingo_line_rows = fields.Boolean(string="Compten les files", default=True)
     bingo_line_columns = fields.Boolean(string="Compten les columnes", default=True)
     bingo_line_diagonals = fields.Boolean(string="Compten les diagonals", default=True)
+    reward_policy = fields.Selection(
+        [("legacy_manual", "Punts manuals històrics"), ("official", "Tarifa oficial")],
+        default="legacy_manual", required=True, index=True,
+    )
+    reward_tariff_id = fields.Many2one("joc.lector.reward.tariff", ondelete="restrict", readonly=True)
+    reward_tariff_version = fields.Char(readonly=True)
+    reward_calculated_at = fields.Datetime(readonly=True)
 
     active = fields.Boolean(default=True)
     actiu = fields.Boolean(string="Actiu", related="active", store=True, readonly=False)
@@ -94,6 +102,41 @@ class JocLectorRepte(models.Model):
         string="Caselles de bingo",
     )
     participacio_ids = fields.One2many("joc.lector.repte.participacio", "repte_id", string="Participacions")
+
+    def _calculate_official_bingo_rewards(self):
+        tariff = self.env["joc.lector.reward.tariff"].search(
+            [("code", "=", "official_bingo"), ("active", "=", True)],
+            order="version desc, id desc", limit=1,
+        )
+        if not tariff:
+            raise ValidationError("No hi ha cap tarifa oficial activa per al bingo.")
+        for repte in self:
+            cells = max(1, repte.bingo_rows * repte.bingo_columns)
+
+            def multiplier(mode, scope):
+                if mode != "first":
+                    return 1.0
+                return {
+                    "class": tariff.first_class_multiplier,
+                    "centre": tariff.first_centre_multiplier,
+                    "challenge": tariff.first_community_multiplier,
+                }.get(scope, 1.0)
+
+            repte.write({
+                "reward_policy": "official",
+                "reward_tariff_id": tariff.id,
+                "reward_tariff_version": tariff.version,
+                "reward_calculated_at": fields.Datetime.now(),
+                "punts": 0,
+                "bingo_line_points": int(round(
+                    tariff.line_points_per_cell * max(repte.bingo_rows, repte.bingo_columns)
+                    * multiplier(repte.bingo_line_award_mode, repte.bingo_line_scope)
+                )) if repte.bingo_line_enabled else 0,
+                "bingo_full_points": int(round(
+                    tariff.full_points_per_cell * cells
+                    * multiplier(repte.bingo_full_award_mode, repte.bingo_full_scope)
+                )) if repte.bingo_full_enabled else 0,
+            })
 
     def _matches_scope(self, lectura):
         self.ensure_one()

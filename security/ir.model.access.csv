@@ -40,6 +40,7 @@ access_joc_lector_repte_participacio_admin,joc.lector.repte.participacio admin,m
 access_joc_lector_repte_premi_professor,joc.lector.repte.premi professor,model_joc_lector_repte_premi,joc_lector.group_joc_lector_professor,1,0,0,0
 access_joc_lector_repte_premi_admin_centre,joc.lector.repte.premi admin centre,model_joc_lector_repte_premi,joc_lector.group_joc_lector_admin_centre,1,1,1,0
 access_joc_lector_repte_premi_admin,joc.lector.repte.premi admin,model_joc_lector_repte_premi,joc_lector.group_joc_lector_admin,1,1,1,1
+access_joc_lector_reward_tariff_admin,joc.lector.reward.tariff admin,model_joc_lector_reward_tariff,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_punts_moviment_admin,joc.lector.punts.moviment admin,model_joc_lector_punts_moviment,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_auth_token_admin,joc.lector.auth.token admin,model_joc_lector_auth_token,joc_lector.group_joc_lector_admin,1,1,1,1
 access_joc_lector_recovery_code_admin,joc.lector.recovery.code admin,model_joc_lector_recovery_code,joc_lector.group_joc_lector_admin,1,1,1,1

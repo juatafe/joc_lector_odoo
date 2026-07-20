@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="reward_tariff_official_bingo_v1" model="joc.lector.reward.tariff">
+        <field name="name">Bingo lector oficial v1</field>
+        <field name="code">official_bingo</field>
+        <field name="version">1.0</field>
+        <field name="line_points_per_cell">5</field>
+        <field name="full_points_per_cell">10</field>
+        <field name="first_class_multiplier">1.20</field>
+        <field name="first_centre_multiplier">1.35</field>
+        <field name="first_community_multiplier">1.50</field>
+    </record>
+</odoo>

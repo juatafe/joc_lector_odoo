@@ -1480,6 +1480,10 @@ class JocLectorApiV2Controller(http.Controller):
             "bingo_line_rows": repte.bingo_line_rows,
             "bingo_line_columns": repte.bingo_line_columns,
             "bingo_line_diagonals": repte.bingo_line_diagonals,
+            "reward_policy": repte.reward_policy,
+            "reward_tariff_id": repte.reward_tariff_id.id or None,
+            "reward_tariff_version": self._text_or_none(repte.reward_tariff_version),
+            "reward_calculated_at": repte.reward_calculated_at,
             "llibre_ids": repte.llibre_ids.ids,
             "llibres": [self._serialize_book_catalog(llibre) for llibre in repte.llibre_ids],
             "bingo_caselles": [
@@ -1876,6 +1880,24 @@ class JocLectorApiV2Controller(http.Controller):
                 return self._error("challenge_not_found", "No s'ha trobat el repte.", status=404)
             if repte not in Reptes.search(self._repte_scope_for_professor(profile)):
                 return self._error("forbidden", "El repte no pertany al professorat.", status=403)
+            protected_bingo_fields = (
+                "bingo_rows", "bingo_columns", "bingo_line_enabled",
+                "bingo_full_enabled", "bingo_line_award_mode",
+                "bingo_full_award_mode", "bingo_line_scope", "bingo_full_scope",
+                "bingo_caselles", "bingoCaselles", "caselles",
+            )
+            if (
+                repte.tipus == "bingo"
+                and repte.status == "published"
+                and repte.reward_policy == "official"
+                and requested_status not in ("hidden", "finished")
+                and any(self._has_param(field) for field in protected_bingo_fields)
+            ):
+                return self._error(
+                    "published_bingo_rules_locked",
+                    "Les regles i la tarifa d'un bingo publicat estan bloquejades. Oculta'l sense participació o crea una còpia.",
+                    status=409,
+                )
             repte.write(vals)
         else:
             vals.setdefault("name", name)
@@ -1940,6 +1962,11 @@ class JocLectorApiV2Controller(http.Controller):
                     "llibre_ids": [(6, 0, cell_books.ids)],
                 }))
             repte.write({"bingo_casella_ids": commands})
+
+        if repte.tipus == "bingo":
+            # Flutter només mostra la instantània. Odoo és l'única font de
+            # veritat dels punts oficials i ignora imports enviats pel client.
+            repte._calculate_official_bingo_rewards()
 
         if requested_status == "published":
             if not repte.llibre_ids and not repte.bingo_casella_ids:

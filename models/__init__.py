@@ -12,6 +12,7 @@ from . import joc_ressenya
 from . import joc_repte
 from . import joc_repte_participacio
 from . import joc_repte_premi
+from . import joc_reward_tariff
 from . import joc_punts_moviment
 from . import joc_auth_token
 from . import joc_centre_admin_token

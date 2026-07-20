@@ -159,6 +159,9 @@ class JocLectorRepteParticipacio(models.Model):
             "award_key": self._award_key(milestone, mode, scope),
             "points": repte[prefix + "_points"],
             "achieved_at": fields.Datetime.now(),
+            "tariff_id": repte.reward_tariff_id.id or False,
+            "tariff_version": repte.reward_tariff_version or False,
+            "calculated_at": repte.reward_calculated_at or fields.Datetime.now(),
         }
         try:
             with self.env.cr.savepoint():

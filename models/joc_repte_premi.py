@@ -32,6 +32,9 @@ class JocLectorReptePremi(models.Model):
     award_key = fields.Char(required=True, index=True)
     points = fields.Integer(required=True)
     achieved_at = fields.Datetime(required=True, default=fields.Datetime.now, index=True)
+    tariff_id = fields.Many2one("joc.lector.reward.tariff", ondelete="restrict")
+    tariff_version = fields.Char()
+    calculated_at = fields.Datetime()
 
     _sql_constraints = [
         (
