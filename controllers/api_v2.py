@@ -1846,6 +1846,12 @@ class JocLectorApiV2Controller(http.Controller):
             repte = Reptes.create(vals)
 
         if caselles_raw or self._has_param("bingo_caselles") or self._has_param("bingoCaselles") or self._has_param("caselles"):
+            if repte.participacio_ids:
+                return self._error(
+                    "challenge_cells_have_progress",
+                    "Este repte ja té progrés de l'alumnat. Les caselles no es poden substituir ni eliminar sense una política explícita de conservació.",
+                    status=409,
+                )
             commands = [(5, 0, 0)]
             for index, item in enumerate(caselles_raw, start=1):
                 if not isinstance(item, dict):
