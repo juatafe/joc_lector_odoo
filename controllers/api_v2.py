@@ -4,6 +4,7 @@ import base64
 import html
 import json
 import logging
+import re
 
 from odoo import fields, http
 from odoo.exceptions import ValidationError
@@ -729,9 +730,68 @@ class JocLectorApiV2Controller(http.Controller):
         try:
             return runner([html_content])
         except Exception:
-            _logger.exception("Could not render Joc Lector labels PDF")
+            _logger.exception("Could not render Joc Lector PDF")
             return None
 
+    def _repte_print_html(self, repte):
+        esc = lambda value: html.escape(str(value or ""))
+        cells = []
+        for index, cell in enumerate(repte.bingo_casella_ids, start=1):
+            book = cell.llibre_ids[:1]
+            if cell.condition_type == "book" and book:
+                text = "%s<br/><small>%s</small>" % (
+                    esc(book.titol),
+                    esc(getattr(book, "autor", False)),
+                )
+            else:
+                labels = {
+                    "genre": "Llig un llibre de %s",
+                    "author": "Llig un llibre de %s",
+                    "language": "Llig un llibre en %s",
+                    "min_pages": "Llig un llibre de %s pàgines o més",
+                    "comic": "Llig un còmic",
+                    "poetry": "Llig un llibre de poesia",
+                    "recommendation": "Llig un llibre recomanat: %s",
+                    "free": "%s",
+                }
+                template = labels.get(cell.condition_type, "%s")
+                value = esc(cell.condition_value or cell.descripcio or cell.name)
+                text = template % value if "%s" in template else template
+            cells.append('<td><b>%s</b><div>%s</div></td>' % (index, text))
+        columns = max(1, repte.bingo_columns)
+        rows = [
+            "<tr>%s</tr>" % "".join(cells[offset:offset + columns])
+            for offset in range(0, len(cells), columns)
+        ]
+        orientation = "landscape" if columns >= 5 else "portrait"
+        reward_lines = []
+        if repte.bingo_line_enabled:
+            reward_lines.append("Línia: %s punts lectors" % repte.bingo_line_points)
+        if repte.bingo_full_enabled:
+            reward_lines.append("Cartó complet: %s punts lectors" % repte.bingo_full_points)
+        return """<!doctype html><html><head><meta charset="utf-8"/>
+<style>
+@page { size: A4 %s; margin: 12mm; }
+body { font-family: sans-serif; color: #111; } h1 { margin-bottom: 4px; }
+table { width: 100%%; border-collapse: collapse; table-layout: fixed; }
+td { border: 1.5px solid #111; padding: 8px; height: 34mm; vertical-align: top;
+     page-break-inside: avoid; overflow-wrap: anywhere; }
+.meta { margin: 8px 0 14px; }.footer { margin-top: 12px; }
+</style></head><body>
+<h2>Joc Lector</h2><h1>%s</h1><p>%s</p>
+<div class="meta">%s · Graella %s × %s · Data límit: %s</div>
+<table>%s</table><div class="footer"><b>%s</b><br/>Nom o codi lector: ____________________</div>
+</body></html>""" % (
+            orientation,
+            esc(repte.name),
+            esc(repte.descripcio),
+            esc(repte.classe_id.name or repte.centre_id.name or "Repte lector"),
+            repte.bingo_rows,
+            repte.bingo_columns,
+            esc(repte.data_fi or "Sense data límit"),
+            "".join(rows),
+            esc(" · ".join(reward_lines) or "Completa el cartó lector"),
+        )
     def _send_student_labels_email(self, professor, classe, alumnes):
         email_to = self._text_or_none(professor.user_id.email or professor.user_id.login)
         if not email_to:
@@ -1466,6 +1526,9 @@ class JocLectorApiV2Controller(http.Controller):
             "published_at": repte.published_at,
             "finished_at": repte.finished_at,
             "participation_count": len(repte.participacio_ids),
+            "objectiu": len(repte.bingo_casella_ids) if repte.tipus == "bingo" else (
+                len(repte.llibre_ids) or 1
+            ),
             "bingo_rows": repte.bingo_rows,
             "bingo_columns": repte.bingo_columns,
             "bingo_cell_count": len(repte.bingo_casella_ids),
@@ -1782,6 +1845,7 @@ class JocLectorApiV2Controller(http.Controller):
         tipus = (self._param("tipus") or self._param("type") or "individual").strip()
         punts = self._int_from_item(body, ["punts", "points"], default=0)
         classe_id = self._param("classe_id") or self._param("classeId")
+        class_code = self._param("codi_classe") or self._param("class_code")
         llibre_ids = self._ids_from_value(
             self._param_raw("llibre_ids")
             or self._param_raw("llibreIds")
@@ -1814,6 +1878,14 @@ class JocLectorApiV2Controller(http.Controller):
                 classe = request.env["joc.lector.classe"].sudo().browse(int(classe_id)).exists()
             except Exception:
                 classe = False
+            if not classe:
+                return self._error("class_not_found", "La classe no existeix.", status=404)
+            if not self._professor_can_access_class(profile, classe):
+                return self._error("forbidden", "La classe no pertany al professorat.", status=403)
+        elif class_code:
+            classe = request.env["joc.lector.classe"].sudo().search([
+                ("access_code", "=", class_code),
+            ], limit=1)
             if not classe:
                 return self._error("class_not_found", "La classe no existeix.", status=404)
             if not self._professor_can_access_class(profile, classe):
@@ -1869,6 +1941,21 @@ class JocLectorApiV2Controller(http.Controller):
             if requested_status not in ("draft", "published", "hidden", "finished"):
                 return self._error("invalid_challenge_status", "L'estat del repte no és vàlid.")
             vals["status"] = requested_status
+
+        if tipus == "bingo" and (
+            caselles_raw
+            or self._has_param("bingo_caselles")
+            or self._has_param("bingoCaselles")
+            or self._has_param("caselles")
+        ):
+            rows = vals.get("bingo_rows", 1)
+            columns = vals.get("bingo_columns", 1)
+            if len(caselles_raw) != rows * columns:
+                return self._error(
+                    "invalid_bingo_cell_count",
+                    "El nombre de caselles no coincidix amb les files i columnes.",
+                    status=409,
+                )
 
         repte = False
         if repte_id:
@@ -2068,6 +2155,74 @@ class JocLectorApiV2Controller(http.Controller):
             "reptes": [self._serialize_repte(repte, alumne=alumne) for repte in reptes],
         })
 
+    def _professor_repte_or_error(self, profile, repte_id):
+        repte = request.env["joc.lector.repte"].sudo().browse(repte_id).exists()
+        allowed = request.env["joc.lector.repte"].sudo().search(
+            self._repte_scope_for_professor(profile)
+        )
+        if not repte:
+            return None, self._error("challenge_not_found", "No s'ha trobat el repte.", status=404)
+        if repte not in allowed:
+            return None, self._error("forbidden", "El repte no pertany al professorat.", status=403)
+        return repte, None
+
+    @http.route(
+        "/joc_lector/api/professor/repte/<int:repte_id>/pdf",
+        type="http", auth="public", methods=["GET"], csrf=False,
+    )
+    def professor_repte_pdf(self, repte_id, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+        repte, error = self._professor_repte_or_error(profile, repte_id)
+        if error:
+            return error
+        pdf = self._render_labels_pdf(self._repte_print_html(repte))
+        if not pdf:
+            return self._error("pdf_generation_failed", "No s'ha pogut generar el PDF.", status=500)
+        slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", repte.name or "").strip("_").lower()
+        response = Response(pdf, status=200, content_type="application/pdf")
+        response.headers["Content-Disposition"] = (
+            'attachment; filename="repte_lector_%s.pdf"' % (slug or repte.id)
+        )
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    @http.route(
+        "/joc_lector/api/professor/repte/<int:repte_id>/email",
+        type="http", auth="public", methods=["POST"], csrf=False, cors="*",
+    )
+    def professor_repte_email(self, repte_id, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+        repte, error = self._professor_repte_or_error(profile, repte_id)
+        if error:
+            return error
+        email_to = (self._param("email") or "").strip()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email_to):
+            return self._error("invalid_email", "L'adreça de correu no és vàlida.")
+        pdf = self._render_labels_pdf(self._repte_print_html(repte))
+        if not pdf:
+            return self._error("pdf_generation_failed", "No s'ha pogut generar el PDF.", status=500)
+        attachment = request.env["ir.attachment"].sudo().create({
+            "name": "repte_lector_%s.pdf" % repte.id,
+            "type": "binary",
+            "datas": base64.b64encode(pdf),
+            "mimetype": "application/pdf",
+            "res_model": repte._name,
+            "res_id": repte.id,
+        })
+        mail = request.env["mail.mail"].sudo().create({
+            "subject": "Cartó lector: %s" % repte.name,
+            "email_from": JOC_LECTOR_EMAIL_FROM,
+            "email_to": email_to,
+            "body_html": "<p>Adjunt tens el cartó del repte <b>%s</b>.</p>" % html.escape(repte.name),
+            "attachment_ids": [(6, 0, [attachment.id])],
+        })
+        mail.send()
+        return self._json({"ok": True, "message": "Cartó enviat correctament."})
+
     @http.route("/joc_lector/api/professor/repte/eliminar", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
     def professor_repte_eliminar(self, **kwargs):
         profile, error = self._professor_profile_or_403()
@@ -2200,6 +2355,10 @@ class JocLectorApiV2Controller(http.Controller):
 
     def _professor_profile_or_403(self):
         auth = (request.httprequest.headers.get("Authorization") or "").strip()
+        if not auth:
+            query_token = (request.httprequest.args.get("token_docent") or "").strip()
+            if query_token:
+                auth = "Bearer %s" % query_token
         if auth.lower().startswith("bearer "):
             raw_token = auth.split(" ", 1)[1].strip()
             profile, _token = request.env["joc.lector.professor.auth.token"].sudo().authenticate_raw_token(raw_token)
