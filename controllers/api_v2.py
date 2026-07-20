@@ -305,12 +305,19 @@ class JocLectorApiV2Controller(http.Controller):
         return mapping.get(str(value or "").strip().lower(), default)
 
     def _student_from_auth(self):
+        self._active_delegated_session = False
         auth = (request.httprequest.headers.get("Authorization") or "").strip()
         if auth.lower().startswith("bearer "):
             raw_token = auth.split(" ", 1)[1].strip()
             alumne, _token = request.env["joc.lector.auth.token"].sudo().authenticate_raw_token(raw_token)
             if alumne:
                 return alumne
+            delegated = request.env[
+                "joc.lector.delegated.student.session"
+            ].sudo().authenticate_raw_token(raw_token)
+            if delegated:
+                self._active_delegated_session = delegated
+                return delegated.alumne_id
 
         app_uid = self._param("app_uid")
         if not app_uid:
@@ -1294,7 +1301,15 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             return self._error("invalid_payload", "El camp lectures ha de ser una llista.")
 
         Lectura = request.env["joc.lector.lectura"].sudo()
+        delegated = getattr(self, "_active_delegated_session", False)
+        if delegated and delegated.mode != "student_assistance":
+            return self._error(
+                "assistance_required",
+                "La sessió no permet fer canvis.",
+                status=403,
+            )
         results = []
+        delegated_seen_ids = set()
 
         for item in lectures:
             if not isinstance(item, dict):
@@ -1374,14 +1389,60 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                     ))
                     continue
 
+                if delegated and lectura.estat_validacio == "acceptada":
+                    results.append(self._serialize_sync_lectura(
+                        lectura,
+                        warning="accepted_reading_locked",
+                    ))
+                    self._assistance_audit(
+                        delegated, "reading_change_denied", result="denied",
+                        target_model="joc.lector.lectura",
+                        target_record_id=lectura.id,
+                        summary_before="lectura acceptada",
+                    )
+                    continue
                 if lectura.estat_validacio != "acceptada":
-                    vals["estat_validacio"] = estat_validacio_in
+                    vals["estat_validacio"] = "pendent" if delegated else estat_validacio_in
+                before = "%s/%s" % (lectura.state, lectura.estat_validacio)
                 lectura.write(vals)
+                if delegated:
+                    self._assistance_audit(
+                        delegated, "reading_updated",
+                        target_model="joc.lector.lectura",
+                        target_record_id=lectura.id,
+                        summary_before=before,
+                        summary_after="%s/%s" % (lectura.state, lectura.estat_validacio),
+                    )
             else:
-                vals["estat_validacio"] = estat_validacio_in
+                vals["estat_validacio"] = "pendent" if delegated else estat_validacio_in
                 lectura = Lectura.create(vals)
+                if delegated:
+                    self._assistance_audit(
+                        delegated, "reading_created",
+                        target_model="joc.lector.lectura",
+                        target_record_id=lectura.id,
+                        summary_after="%s/%s" % (lectura.state, lectura.estat_validacio),
+                    )
 
             results.append(self._serialize_sync_lectura(lectura))
+            if delegated and lectura:
+                delegated_seen_ids.add(lectura.id)
+
+        if delegated:
+            removed = Lectura.search([
+                ("alumne_id", "=", alumne.id),
+                ("id", "not in", list(delegated_seen_ids)),
+                ("estat_validacio", "!=", "acceptada"),
+                ("state", "in", ["pending", "reading"]),
+            ])
+            for lectura in removed:
+                self._assistance_audit(
+                    delegated, "reading_draft_deleted",
+                    target_model="joc.lector.lectura",
+                    target_record_id=lectura.id,
+                    summary_before="%s/%s" % (lectura.state, lectura.estat_validacio),
+                )
+            removed.with_context(skip_lectura_rewards=True).unlink()
 
         return self._json({"ok": True, "count": len(results), "lectures": results})
 
@@ -3002,7 +3063,7 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         raw_token, session = request.env[
             "joc.lector.delegated.student.session"
         ].sudo().create_for_enrollment(profile, professor_token, matricula)
-        self._assistance_audit(session, "preview_started")
+        self._assistance_audit(session, "assistance_started")
         return self._json({
             "ok": True,
             "delegated_token": raw_token,

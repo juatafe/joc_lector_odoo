@@ -49,8 +49,32 @@ class TestDelegatedStudentSession(TransactionCase):
         self.assertFalse(self.env["joc.lector.auth.token"].search([
             ("token_hash", "=", session.token_hash),
         ]))
-        self.assertEqual(session.mode, "student_preview")
+        self.assertEqual(session.mode, "student_assistance")
         self.assertEqual(session.matricula_id, self.matricula)
+        self.assertEqual(
+            self.env["joc.lector.delegated.student.session"].authenticate_raw_token(
+                raw_token
+            ),
+            session,
+        )
+
+    def test_revoked_teacher_token_invalidates_delegated_access(self):
+        raw_token, _session = self._session()
+        self.professor_token.write({"active": False})
+        self.assertFalse(
+            self.env["joc.lector.delegated.student.session"].authenticate_raw_token(
+                raw_token
+            )
+        )
+
+    def test_revoked_class_permission_invalidates_delegated_access(self):
+        raw_token, _session = self._session()
+        self.classe.write({"professor_joc_ids": [(3, self.professor.id)]})
+        self.assertFalse(
+            self.env["joc.lector.delegated.student.session"].authenticate_raw_token(
+                raw_token
+            )
+        )
 
     def test_close_invalidates_session(self):
         raw_token, session = self._session()

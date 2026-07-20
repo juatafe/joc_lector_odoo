@@ -78,25 +78,38 @@ class JocLectorDelegatedStudentSession(models.Model):
             "token_hint": raw_token[-6:],
             "date_created": now,
             "date_expires": now + timedelta(minutes=minutes),
+            "mode": "student_assistance",
+            "permission_codes": "student_read,student_draft_create,student_draft_edit,student_draft_delete,student_submit",
         })
         return raw_token, session
 
     @api.model
-    def authenticate_raw_token(self, raw_token, professor):
-        if not raw_token or not professor:
+    def authenticate_raw_token(self, raw_token, professor=False):
+        if not raw_token:
             return False
-        session = self.sudo().search([
+        domain = [
             ("token_hash", "=", self._hash_token(raw_token)),
-            ("professor_id", "=", professor.id),
             ("active", "=", True),
-        ], limit=1)
+        ]
+        if professor:
+            domain.append(("professor_id", "=", professor.id))
+        session = self.sudo().search(domain, limit=1)
         now = fields.Datetime.now()
+        teacher_still_authorized = bool(
+            session
+            and (
+                session.professor_id in session.classe_id.professor_joc_ids
+                or session.professor_id.user_id in session.classe_id.professor_ids
+                or session.classe_id in session.professor_id.classe_ids
+            )
+        )
         valid = (
             session
             and (not session.date_expires or session.date_expires >= now)
             and session.professor_token_id.active
             and session.matricula_id.state == "active"
             and session.alumne_id.active
+            and teacher_still_authorized
         )
         if valid:
             return session
@@ -137,4 +150,3 @@ class JocLectorStudentAssistanceAudit(models.Model):
     )
     summary_before = fields.Char()
     summary_after = fields.Char()
-
