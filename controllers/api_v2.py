@@ -722,44 +722,80 @@ class JocLectorApiV2Controller(http.Controller):
             "".join(rows),
         )
 
-    def _render_labels_pdf(self, html_content):
+    def _render_labels_pdf(self, html_content, landscape=False):
         report = request.env["ir.actions.report"].sudo()
         runner = getattr(report, "_run_wkhtmltopdf", None)
         if not runner:
             return None
         try:
-            return runner([html_content])
+            return runner(
+                [html_content],
+                landscape=landscape,
+                specific_paperformat_args={
+                    "data-report-margin-top": 9,
+                    "data-report-margin-right": 11,
+                    "data-report-margin-bottom": 9,
+                    "data-report-margin-left": 11,
+                } if landscape else None,
+            )
         except Exception:
             _logger.exception("Could not render Joc Lector PDF")
             return None
 
-    def _repte_print_html(self, repte):
+    def _repte_cell_text(self, cell):
+        esc = lambda value: html.escape(str(value or ""))
+        book = cell.llibre_ids[:1]
+        if cell.condition_type == "book" and book:
+            return esc(book.titol), esc(getattr(book, "autor", False))
+
+        raw_value = (cell.condition_value or cell.descripcio or cell.name or "").strip()
+        value = esc(raw_value)
+        languages = {
+            "val": "valencià",
+            "ca": "català",
+            "es": "castellà",
+            "en": "anglés",
+            "fr": "francés",
+            "other": "un altre idioma",
+        }
+        recommendations = {
+            "teacher": "Llig un llibre recomanat per un professor o professora.",
+            "classmate": "Llig un llibre recomanat per un company o companya.",
+            "centre": "Llig un llibre recomanat pel centre o la biblioteca.",
+            "any": "Llig un llibre que t’hagen recomanat.",
+        }
+        if cell.condition_type == "recommendation":
+            return recommendations.get(raw_value, recommendations["any"]), ""
+        if cell.condition_type == "language":
+            return "Llig un llibre en %s." % languages.get(raw_value, value.lower()), ""
+        if cell.condition_type == "genre":
+            return "Llig un llibre de gènere %s." % value.lower(), ""
+        if cell.condition_type == "author":
+            article = "d’" if raw_value[:1].lower() in "aeiouàèéíïòóúü" else "de "
+            return "Llig un llibre %s%s." % (article, value), ""
+        if cell.condition_type == "min_pages":
+            return "Llig un llibre de %s pàgines o més." % value, ""
+        if cell.condition_type == "comic":
+            return "Llig un còmic.", ""
+        if cell.condition_type == "poetry":
+            return "Llig un llibre de poesia.", ""
+        return value, ""
+
+    def _repte_print_html(self, repte, individual=False):
         esc = lambda value: html.escape(str(value or ""))
         cells = []
         for index, cell in enumerate(repte.bingo_casella_ids, start=1):
-            book = cell.llibre_ids[:1]
-            if cell.condition_type == "book" and book:
+            main_text, detail_text = self._repte_cell_text(cell)
+            if detail_text:
                 text = '<div class="cell-main book-title">%s</div><div class="cell-detail">%s</div>' % (
-                    esc(book.titol),
-                    esc(getattr(book, "autor", False)),
+                    main_text,
+                    detail_text,
                 )
             else:
-                labels = {
-                    "genre": "Llig un llibre de %s",
-                    "author": "Llig un llibre de %s",
-                    "language": "Llig un llibre en %s",
-                    "min_pages": "Llig un llibre de %s pàgines o més",
-                    "comic": "Llig un còmic",
-                    "poetry": "Llig un llibre de poesia",
-                    "recommendation": "Llig un llibre recomanat: %s",
-                    "free": "%s",
-                }
-                template = labels.get(cell.condition_type, "%s")
-                value = esc(cell.condition_value or cell.descripcio or cell.name)
-                text = template % value if "%s" in template else template
-                text = '<div class="cell-main">%s</div>' % text
+                text = '<div class="cell-main">%s</div>' % main_text
             cells.append(
-                '<td><span class="cell-number">%s</span><div class="cell-content">%s</div></td>'
+                '<td><span class="cell-number">%s</span><span class="check-box"></span>'
+                '<div class="cell-content">%s</div></td>'
                 % (index, text)
             )
         columns = max(1, repte.bingo_columns)
@@ -838,6 +874,15 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
     font-size: 8pt;
     font-weight: bold;
 }
+.check-box {
+    position: absolute;
+    top: 2mm;
+    right: 2.5mm;
+    width: 5mm;
+    height: 5mm;
+    border: 1.4px solid #2f7d4f;
+    background: #fff;
+}
 .cell-content { width: 100%%; }
 .cell-main { font-size: 12pt; line-height: 1.22; font-weight: bold; }
 .book-title { font-size: 13pt; }
@@ -877,11 +922,7 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
   </div>
   <div class="board-wrap"><table class="board">%s</table></div>
   <table class="footer-table"><tr>%s</tr></table>
-  <div class="identity">
-    Nom o codi lector: <span class="line">&nbsp;</span>
-    &nbsp;&nbsp; Classe: <span class="line" style="min-width:35mm">&nbsp;</span>
-    &nbsp;&nbsp; Data: <span class="line" style="min-width:24mm">&nbsp;</span>
-  </div>
+  %s
 </div>
 </body></html>""" % (
             size_class,
@@ -893,6 +934,10 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             "Data límit: %s" % esc(repte.data_fi) if repte.data_fi else "Sense data límit",
             "".join(rows),
             "".join(rewards),
+            (
+                '<div class="identity">Nom o codi lector: '
+                '<span class="line">&nbsp;</span></div>'
+            ) if individual else "",
         )
 
     def _send_student_labels_email(self, professor, classe, alumnes):
@@ -2280,7 +2325,11 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         repte, error = self._professor_repte_or_error(profile, repte_id)
         if error:
             return error
-        pdf = self._render_labels_pdf(self._repte_print_html(repte))
+        individual = self._as_bool(self._param_raw("individual"), False)
+        pdf = self._render_labels_pdf(
+            self._repte_print_html(repte, individual=individual),
+            landscape=True,
+        )
         if not pdf:
             return self._error("pdf_generation_failed", "No s'ha pogut generar el PDF.", status=500)
         slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", repte.name or "").strip("_").lower()
@@ -2305,7 +2354,10 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         email_to = (self._param("email") or "").strip()
         if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email_to):
             return self._error("invalid_email", "L'adreça de correu no és vàlida.")
-        pdf = self._render_labels_pdf(self._repte_print_html(repte))
+        pdf = self._render_labels_pdf(
+            self._repte_print_html(repte, individual=True),
+            landscape=True,
+        )
         if not pdf:
             return self._error("pdf_generation_failed", "No s'ha pogut generar el PDF.", status=500)
         attachment = request.env["ir.attachment"].sudo().create({
