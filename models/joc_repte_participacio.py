@@ -115,6 +115,8 @@ class JocLectorRepteParticipacio(models.Model):
 
     @api.model
     def _apply_lectura_to_repte(self, repte, lectura):
+        if repte.status != "published":
+            return self.browse()
         participacio = self.search([
             ("repte_id", "=", repte.id),
             ("alumne_id", "=", lectura.alumne_id.id),

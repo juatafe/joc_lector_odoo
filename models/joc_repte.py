@@ -37,6 +37,21 @@ class JocLectorRepte(models.Model):
     active = fields.Boolean(default=True)
     actiu = fields.Boolean(string="Actiu", related="active", store=True, readonly=False)
     public = fields.Boolean(string="Públic", default=False)
+    status = fields.Selection(
+        [
+            ("draft", "Esborrany"),
+            ("published", "Publicat"),
+            ("hidden", "Ocult"),
+            ("finished", "Finalitzat"),
+        ],
+        string="Estat",
+        default="published",
+        required=True,
+        index=True,
+        tracking=True,
+    )
+    published_at = fields.Datetime(string="Data de publicació", readonly=True)
+    finished_at = fields.Datetime(string="Data de finalització", readonly=True)
 
     llibre_ids = fields.Many2many(
         "joc.lector.llibre",
@@ -66,6 +81,7 @@ class JocLectorRepte(models.Model):
         today = date_value or fields.Date.context_today(self)
         return (
             self.active
+            and self.status == "published"
             and self.data_inici <= today
             and (not self.data_fi or self.data_fi >= today)
         )
@@ -79,6 +95,7 @@ class JocLectorRepte(models.Model):
         today = fields.Date.context_today(self)
         domain = [
             ("active", "=", True),
+            ("status", "=", "published"),
             ("data_inici", "<=", today),
             "|",
             ("data_fi", "=", False),

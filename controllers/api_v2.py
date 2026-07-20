@@ -1459,6 +1459,10 @@ class JocLectorApiV2Controller(http.Controller):
             "punts": repte.punts,
             "public": repte.public,
             "active": repte.active,
+            "status": repte.status,
+            "published_at": repte.published_at,
+            "finished_at": repte.finished_at,
+            "participation_count": len(repte.participacio_ids),
             "llibre_ids": repte.llibre_ids.ids,
             "llibres": [self._serialize_book_catalog(llibre) for llibre in repte.llibre_ids],
             "bingo_caselles": [
@@ -1818,6 +1822,11 @@ class JocLectorApiV2Controller(http.Controller):
             vals["public"] = self._as_bool(self._param_raw("public"), False)
         if self._has_param("active") or self._has_param("actiu"):
             vals["active"] = self._as_bool(self._param_raw("active", self._param_raw("actiu")), True)
+        requested_status = self._param("status") or self._param("estat")
+        if requested_status:
+            if requested_status not in ("draft", "published", "hidden", "finished"):
+                return self._error("invalid_challenge_status", "L'estat del repte no és vàlid.")
+            vals["status"] = requested_status
 
         repte = False
         if repte_id:
@@ -1833,6 +1842,7 @@ class JocLectorApiV2Controller(http.Controller):
         else:
             vals.setdefault("name", name)
             vals.setdefault("data_inici", fields.Date.context_today(request.env.user))
+            vals.setdefault("status", "draft")
             repte = Reptes.create(vals)
 
         if caselles_raw or self._has_param("bingo_caselles") or self._has_param("bingoCaselles") or self._has_param("caselles"):
@@ -1853,6 +1863,21 @@ class JocLectorApiV2Controller(http.Controller):
                 }))
             repte.write({"bingo_casella_ids": commands})
 
+        if requested_status == "published":
+            if not repte.llibre_ids and not repte.bingo_casella_ids:
+                repte.write({"status": "draft"})
+                return self._error(
+                    "challenge_has_no_content",
+                    "Cal afegir almenys un llibre o una casella abans de publicar.",
+                    status=409,
+                )
+            repte.write({
+                "published_at": repte.published_at or fields.Datetime.now(),
+                "finished_at": False,
+            })
+        elif requested_status == "finished":
+            repte.write({"finished_at": fields.Datetime.now()})
+
         return self._json({
             "ok": True,
             "repte": self._serialize_repte(repte),
@@ -1868,6 +1893,7 @@ class JocLectorApiV2Controller(http.Controller):
         Repte = request.env["joc.lector.repte"].sudo()
         reptes = Repte.search([
             ("active", "=", True),
+            ("status", "in", ["published", "finished"]),
             ("data_inici", "<=", today),
             "|",
             ("data_fi", "=", False),
@@ -1890,6 +1916,30 @@ class JocLectorApiV2Controller(http.Controller):
             "count": len(reptes),
             "reptes": [self._serialize_repte(repte, alumne=alumne) for repte in reptes],
         })
+
+    @http.route("/joc_lector/api/professor/repte/eliminar", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def professor_repte_eliminar(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+        repte_id = self._param("id") or self._param("repte_id")
+        try:
+            repte = request.env["joc.lector.repte"].sudo().browse(int(repte_id)).exists()
+        except Exception:
+            repte = False
+        if not repte:
+            return self._error("challenge_not_found", "No s'ha trobat el repte.", status=404)
+        allowed = request.env["joc.lector.repte"].sudo().search(self._repte_scope_for_professor(profile))
+        if repte not in allowed:
+            return self._error("forbidden", "El repte no pertany al professorat.", status=403)
+        if repte.participacio_ids:
+            return self._error(
+                "challenge_has_progress",
+                "El repte té participacions. Oculta'l o finalitza'l per conservar el progrés.",
+                status=409,
+            )
+        repte.unlink()
+        return self._json({"ok": True, "deleted": True})
 
     @http.route("/joc_lector/api/alumne/ranking/meu", type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*")
     def ranking_meu(self, **kwargs):
