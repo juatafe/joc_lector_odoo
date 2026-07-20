@@ -739,7 +739,7 @@ class JocLectorApiV2Controller(http.Controller):
         for index, cell in enumerate(repte.bingo_casella_ids, start=1):
             book = cell.llibre_ids[:1]
             if cell.condition_type == "book" and book:
-                text = "%s<br/><small>%s</small>" % (
+                text = '<div class="cell-main book-title">%s</div><div class="cell-detail">%s</div>' % (
                     esc(book.titol),
                     esc(getattr(book, "autor", False)),
                 )
@@ -757,41 +757,144 @@ class JocLectorApiV2Controller(http.Controller):
                 template = labels.get(cell.condition_type, "%s")
                 value = esc(cell.condition_value or cell.descripcio or cell.name)
                 text = template % value if "%s" in template else template
-            cells.append('<td><b>%s</b><div>%s</div></td>' % (index, text))
+                text = '<div class="cell-main">%s</div>' % text
+            cells.append(
+                '<td><span class="cell-number">%s</span><div class="cell-content">%s</div></td>'
+                % (index, text)
+            )
         columns = max(1, repte.bingo_columns)
         rows = [
             "<tr>%s</tr>" % "".join(cells[offset:offset + columns])
             for offset in range(0, len(cells), columns)
         ]
-        orientation = "landscape" if columns >= 5 else "portrait"
-        reward_lines = []
+        size_class = "size-%s" % min(max(columns, 3), 5)
+        rewards = []
         if repte.bingo_line_enabled:
-            reward_lines.append("Línia: %s punts lectors" % repte.bingo_line_points)
+            rewards.append(
+                '<td><span class="reward-label">Línia</span>'
+                '<strong>%s punts lectors</strong></td>' % repte.bingo_line_points
+            )
         if repte.bingo_full_enabled:
-            reward_lines.append("Cartó complet: %s punts lectors" % repte.bingo_full_points)
+            rewards.append(
+                '<td><span class="reward-label">Cartó complet</span>'
+                '<strong>%s punts lectors</strong></td>' % repte.bingo_full_points
+            )
+        if not rewards:
+            rewards.append(
+                '<td><span class="reward-label">Repte</span>'
+                '<strong>Completa el cartó lector</strong></td>'
+            )
         return """<!doctype html><html><head><meta charset="utf-8"/>
 <style>
-@page { size: A4 %s; margin: 12mm; }
-body { font-family: sans-serif; color: #111; } h1 { margin-bottom: 4px; }
-table { width: 100%%; border-collapse: collapse; table-layout: fixed; }
-td { border: 1.5px solid #111; padding: 8px; height: 34mm; vertical-align: top;
-     page-break-inside: avoid; overflow-wrap: anywhere; }
-.meta { margin: 8px 0 14px; }.footer { margin-top: 12px; }
+@page { size: A4 landscape; margin: 9mm 11mm; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+    color: #123d2a;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 10pt;
+}
+.card { width: 100%%; page-break-inside: avoid; }
+.header {
+    border-top: 6px solid #2f7d4f;
+    border-bottom: 2px solid #8bbf9e;
+    padding: 5mm 4mm 4mm;
+    background: #f1f8f3;
+}
+.brand {
+    color: #2f7d4f;
+    font-size: 12pt;
+    font-weight: bold;
+    letter-spacing: 1.2pt;
+    text-transform: uppercase;
+}
+h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
+.description { margin: 0 0 2mm; color: #344b3e; font-size: 9.5pt; }
+.meta { color: #294f3b; font-size: 9pt; font-weight: bold; }
+.board-wrap {
+    margin: 5mm auto 4mm;
+    border: 3px solid #123d2a;
+    background: #123d2a;
+    page-break-inside: avoid;
+}
+.board { width: 100%%; border-collapse: collapse; table-layout: fixed; }
+.board td {
+    position: relative;
+    border: 1.4px solid #2f5b43;
+    padding: 5mm 4mm 3mm;
+    text-align: center;
+    vertical-align: middle;
+    background: #f7fbf8;
+    page-break-inside: avoid;
+    overflow-wrap: break-word;
+}
+.board tr:nth-child(even) td:nth-child(odd),
+.board tr:nth-child(odd) td:nth-child(even) { background: #edf6f0; }
+.cell-number {
+    position: absolute;
+    top: 2mm;
+    left: 2.5mm;
+    color: #2f7d4f;
+    font-size: 8pt;
+    font-weight: bold;
+}
+.cell-content { width: 100%%; }
+.cell-main { font-size: 12pt; line-height: 1.22; font-weight: bold; }
+.book-title { font-size: 13pt; }
+.cell-detail { margin-top: 2mm; color: #42584b; font-size: 9pt; font-style: italic; }
+.size-3 .board td { height: 31mm; }
+.size-4 .board td { height: 24mm; padding: 4mm 3mm 2mm; }
+.size-4 .cell-main { font-size: 10.5pt; }
+.size-4 .book-title { font-size: 11.5pt; }
+.size-5 .board td { height: 18.5mm; padding: 3.5mm 2.5mm 2mm; }
+.size-5 .cell-main { font-size: 8.7pt; line-height: 1.12; }
+.size-5 .book-title { font-size: 9.5pt; }
+.size-5 .cell-detail { margin-top: 1mm; font-size: 7.5pt; }
+.footer-table { width: 100%%; border-collapse: separate; border-spacing: 2mm 0; table-layout: fixed; }
+.footer-table td {
+    border-left: 4px solid #2f7d4f;
+    padding: 2.5mm 3mm;
+    background: #edf6f0;
+    vertical-align: middle;
+}
+.reward-label {
+    display: block;
+    color: #456552;
+    font-size: 8pt;
+    font-weight: bold;
+    text-transform: uppercase;
+}
+.footer-table strong { display: block; margin-top: 0.5mm; font-size: 12pt; color: #123d2a; }
+.identity { margin-top: 3mm; border-top: 1px solid #8bbf9e; padding-top: 2.5mm; color: #294f3b; }
+.line { display: inline-block; min-width: 67mm; border-bottom: 1px solid #294f3b; }
 </style></head><body>
-<h2>Joc Lector</h2><h1>%s</h1><p>%s</p>
-<div class="meta">%s · Graella %s × %s · Data límit: %s</div>
-<table>%s</table><div class="footer"><b>%s</b><br/>Nom o codi lector: ____________________</div>
+<div class="card %s">
+  <div class="header">
+    <div class="brand">Joc Lector · Bingo lector</div>
+    <h1>%s</h1>
+    <p class="description">%s</p>
+    <div class="meta">%s &nbsp;·&nbsp; Graella %s × %s &nbsp;·&nbsp; %s</div>
+  </div>
+  <div class="board-wrap"><table class="board">%s</table></div>
+  <table class="footer-table"><tr>%s</tr></table>
+  <div class="identity">
+    Nom o codi lector: <span class="line">&nbsp;</span>
+    &nbsp;&nbsp; Classe: <span class="line" style="min-width:35mm">&nbsp;</span>
+    &nbsp;&nbsp; Data: <span class="line" style="min-width:24mm">&nbsp;</span>
+  </div>
+</div>
 </body></html>""" % (
-            orientation,
+            size_class,
             esc(repte.name),
             esc(repte.descripcio),
             esc(repte.classe_id.name or repte.centre_id.name or "Repte lector"),
             repte.bingo_rows,
             repte.bingo_columns,
-            esc(repte.data_fi or "Sense data límit"),
+            "Data límit: %s" % esc(repte.data_fi) if repte.data_fi else "Sense data límit",
             "".join(rows),
-            esc(" · ".join(reward_lines) or "Completa el cartó lector"),
+            "".join(rewards),
         )
+
     def _send_student_labels_email(self, professor, classe, alumnes):
         email_to = self._text_or_none(professor.user_id.email or professor.user_id.login)
         if not email_to:
