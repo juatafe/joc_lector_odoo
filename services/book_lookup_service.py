@@ -52,6 +52,52 @@ def fold_text(value):
     return re.sub(r"\s+", " ", value).strip()
 
 
+def normalized_text(value):
+    return re.sub(r"[^a-z0-9]+", " ", fold_text(value).lower()).strip()
+
+
+def clean_author(value):
+    value = re.sub(r"[\s,;:(]+$", "", fold_text(value or "")).strip()
+    if value.count(",") == 1:
+        surname, given = (part.strip() for part in value.split(",", 1))
+        if surname and given:
+            value = "%s %s" % (given, surname)
+    return value
+
+
+def unique_values(values):
+    unique = []
+    seen = set()
+    for value in values or []:
+        value = fold_text(value)
+        key = normalized_text(value)
+        if value and key and key not in seen:
+            seen.add(key)
+            unique.append(value)
+    return unique
+
+
+def preferred_language(values):
+    aliases = {
+        "cat": "ca", "ca": "ca", "val": "ca", "valencià": "ca", "català": "ca",
+        "spa": "es", "es": "es", "castellano": "es", "castellà": "es",
+        "fre": "fr", "fra": "fr", "fr": "fr",
+        "eng": "en", "en": "en",
+    }
+    normalized = [aliases.get(normalized_text(value), normalized_text(value)) for value in values or []]
+    for preferred in ("ca", "es"):
+        if preferred in normalized:
+            return preferred
+    return next((value for value in normalized if value), None)
+
+
+def preferred_isbn(values):
+    cleaned = unique_values(clean_isbn(value) for value in values or [])
+    return next((value for value in cleaned if len(value) == 13), None) or (
+        cleaned[0] if cleaned else None
+    )
+
+
 def text_tokens(value):
     value = fold_text(value).lower()
     tokens = re.findall(r"[a-z0-9]+", value)
@@ -176,6 +222,8 @@ def normalize_openlibrary_search_item(item):
             for subject in source:
                 if subject and subject not in subjects:
                     subjects.append(subject)
+    publishers = unique_values(item.get("publisher") or [])
+    languages = unique_values(item.get("language") or [])
     return {
         "source": "openlibrary_search",
         "source_id": item.get("key"),
@@ -185,10 +233,15 @@ def normalize_openlibrary_search_item(item):
         "title": item.get("title"),
         "subtitle": None,
         "authors": item.get("author_name") or [],
-        "publisher": ", ".join(item.get("publisher") or []) or None,
+        # Search documents describe a work and may contain hundreds of values.
+        # Keep one compact representative value; editions remain separate below.
+        "publisher": publishers[0] if publishers else None,
+        "publishers": publishers[:20],
         "publish_date": year,
         "year": year,
         "pages": None,
+        "language": preferred_language(languages),
+        "languages": languages[:10],
         "subjects": subjects,
         "cover_url": "https://covers.openlibrary.org/b/id/%s-L.jpg" % cover_i if cover_i else None,
         "source_url": "https://openlibrary.org%s" % item.get("key") if item.get("key") else None,
@@ -224,6 +277,85 @@ def dedupe_key(book):
     author = fold_text((book.get("authors") or [""])[0]).lower()
     year = book.get("year") or ""
     return "text:%s|%s|%s" % (title, author, year)
+
+
+def normalize_book(book):
+    result = dict(book)
+    result["title"] = fold_text(result.get("title"))
+    result["authors"] = unique_values(clean_author(author) for author in result.get("authors") or [])
+    publishers = result.get("publishers") or [result.get("publisher")]
+    result["publishers"] = unique_values(publishers)[:20]
+    result["publisher"] = result["publishers"][0] if result["publishers"] else None
+    isbn_values = result.get("isbn") or []
+    result["isbn"] = unique_values(clean_isbn(value) for value in isbn_values)[:20]
+    result["isbn13"] = preferred_isbn(
+        [result.get("isbn13")] + result["isbn"]
+    )
+    result["language"] = preferred_language(
+        result.get("languages") or [result.get("language")]
+    )
+    return result
+
+
+def work_key(book):
+    title = normalized_text(book.get("title"))
+    author = normalized_text((book.get("authors") or [""])[0])
+    return "%s|%s" % (title, author)
+
+
+def edition_score(book, query_text):
+    language_scores = {"ca": 400, "es": 300}
+    title = normalized_text(book.get("title"))
+    query = normalized_text(query_text)
+    score = language_scores.get(book.get("language"), 0)
+    if query and title == query:
+        score += 500
+    elif query and title.startswith(query):
+        score += 250
+    elif query and query in title:
+        score += 100
+    score += 60 if book.get("isbn13") else 0
+    score += 30 if book.get("publisher") else 0
+    score += 20 if book.get("year") else 0
+    score += 15 if book.get("cover_url") else 0
+    return score
+
+
+def group_works(results, query_text):
+    groups = {}
+    for raw_book in results:
+        book = normalize_book(raw_book)
+        key = work_key(book)
+        editions = groups.setdefault(key, [])
+        duplicate = next(
+            (
+                edition for edition in editions
+                if book.get("isbn13") and edition.get("isbn13") == book.get("isbn13")
+            ),
+            None,
+        )
+        if duplicate is None:
+            editions.append(book)
+        else:
+            duplicate["sources"] = unique_values(
+                (duplicate.get("sources") or [duplicate.get("source")])
+                + (book.get("sources") or [book.get("source")])
+            )
+
+    grouped = []
+    normalized_query = normalized_text(query_text)
+    for editions in groups.values():
+        editions.sort(key=lambda item: edition_score(item, query_text), reverse=True)
+        best = dict(editions[0])
+        best["editions"] = editions
+        best["edition_count"] = len(editions)
+        best["match_type"] = (
+            "exact" if normalized_text(best.get("title")) == normalized_query else "related"
+        )
+        best["relevance_score"] = edition_score(best, query_text)
+        grouped.append(best)
+    grouped.sort(key=lambda item: item["relevance_score"], reverse=True)
+    return grouped
 
 
 def merge_results(results):
@@ -375,7 +507,8 @@ def lookup_books(isbn=None, title=None, author=None, q=None, max_results=5):
         )
 
     filtered = [book for book in all_results if result_matches_query(book, query)]
-    results = merge_results(filtered)
+    merged = merge_results(filtered)
+    results = group_works(merged, query.get("title") or query.get("q") or "")
 
     return {
         "ok": bool(results),
