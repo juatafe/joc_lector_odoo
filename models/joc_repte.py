@@ -33,6 +33,31 @@ class JocLectorRepte(models.Model):
     data_inici = fields.Date(string="Data inici", default=fields.Date.context_today, required=True)
     data_fi = fields.Date(string="Data fi")
     punts = fields.Integer(string="Punts", default=0)
+    bingo_rows = fields.Integer(string="Files del bingo", default=1)
+    bingo_columns = fields.Integer(string="Columnes del bingo", default=1)
+    bingo_line_enabled = fields.Boolean(string="Premi de línia", default=False)
+    bingo_line_points = fields.Integer(string="Punts per línia", default=0)
+    bingo_line_award_mode = fields.Selection(
+        [("all", "Totes les persones"), ("first", "Primera persona")],
+        default="first", required=True,
+    )
+    bingo_line_scope = fields.Selection(
+        [("class", "Classe"), ("centre", "Centre"), ("challenge", "Repte")],
+        default="class", required=True,
+    )
+    bingo_full_enabled = fields.Boolean(string="Premi de cartó complet", default=False)
+    bingo_full_points = fields.Integer(string="Punts per cartó", default=0)
+    bingo_full_award_mode = fields.Selection(
+        [("all", "Totes les persones"), ("first", "Primera persona")],
+        default="first", required=True,
+    )
+    bingo_full_scope = fields.Selection(
+        [("class", "Classe"), ("centre", "Centre"), ("challenge", "Repte")],
+        default="class", required=True,
+    )
+    bingo_line_rows = fields.Boolean(string="Compten les files", default=True)
+    bingo_line_columns = fields.Boolean(string="Compten les columnes", default=True)
+    bingo_line_diagonals = fields.Boolean(string="Compten les diagonals", default=True)
 
     active = fields.Boolean(default=True)
     actiu = fields.Boolean(string="Actiu", related="active", store=True, readonly=False)
@@ -135,6 +160,18 @@ class JocLectorRepteCasella(models.Model):
     sequence = fields.Integer(string="Ordre", default=10)
     name = fields.Char(string="Nom", required=True)
     descripcio = fields.Text(string="Descripció")
+    condition_type = fields.Selection(
+        [
+            ("book", "Llibre concret"), ("genre", "Gènere"),
+            ("author", "Autor o autora"), ("language", "Idioma"),
+            ("min_pages", "Nombre mínim de pàgines"), ("comic", "Còmic"),
+            ("poetry", "Poesia"), ("recommendation", "Recomanació"),
+            ("free", "Condició lliure"),
+        ],
+        string="Tipus de condició", default="free", required=True,
+    )
+    condition_value = fields.Char(string="Valor de la condició")
+    required = fields.Boolean(string="Obligatòria", default=True)
     llibre_ids = fields.Many2many(
         "joc.lector.llibre",
         "joc_lector_repte_casella_llibre_rel",
@@ -146,4 +183,24 @@ class JocLectorRepteCasella(models.Model):
 
     def matches_lectura(self, lectura):
         self.ensure_one()
-        return bool(not self.llibre_ids or lectura.llibre_id in self.llibre_ids)
+        llibre = lectura.llibre_id
+        if self.llibre_ids:
+            return llibre in self.llibre_ids
+        value = (self.condition_value or "").strip().lower()
+        if self.condition_type == "author":
+            return value in (llibre.autor or "").lower()
+        if self.condition_type == "language":
+            return value in (llibre.idioma or "").lower()
+        if self.condition_type == "genre":
+            return value in (llibre.categoria or "").lower()
+        if self.condition_type == "min_pages":
+            try:
+                return llibre.pagines >= int(value)
+            except (TypeError, ValueError):
+                return False
+        if self.condition_type in ("comic", "poetry"):
+            needle = "còmic" if self.condition_type == "comic" else "poesia"
+            return needle in " ".join([llibre.categoria or "", llibre.name or ""]).lower()
+        # Recomanació i condició lliure necessiten validació humana en futures
+        # iteracions; de moment una lectura acceptada les pot completar.
+        return self.condition_type in ("recommendation", "free")

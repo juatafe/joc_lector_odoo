@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 from odoo import api, fields, models
+from psycopg2 import IntegrityError
 
 
 class JocLectorRepteParticipacio(models.Model):
@@ -33,6 +34,10 @@ class JocLectorRepteParticipacio(models.Model):
         "casella_id",
         string="Caselles completades",
     )
+    bingo_line_achieved = fields.Boolean(default=False)
+    bingo_line_achieved_at = fields.Datetime()
+    bingo_full_achieved = fields.Boolean(default=False)
+    bingo_full_achieved_at = fields.Datetime()
 
     _sql_constraints = [
         (
@@ -101,7 +106,78 @@ class JocLectorRepteParticipacio(models.Model):
             "bingo_casella_ids": [(4, casella.id)],
             "progres": self._progress_percent(len(self.bingo_casella_ids) + 1, len(self.repte_id.bingo_casella_ids)),
         })
-        return len(self.bingo_casella_ids) >= len(self.repte_id.bingo_casella_ids)
+        self._check_and_award_bingo_milestones()
+        required = self.repte_id.bingo_casella_ids.filtered("required")
+        return bool(required and not (required - self.bingo_casella_ids))
+
+    def _has_completed_bingo_line(self):
+        self.ensure_one()
+        repte = self.repte_id
+        rows, columns = repte.bingo_rows, repte.bingo_columns
+        cells = repte.bingo_casella_ids.sorted(key=lambda c: (c.sequence, c.id))
+        if rows < 1 or columns < 1 or len(cells) != rows * columns:
+            return False
+        done = {index for index, cell in enumerate(cells) if cell in self.bingo_casella_ids}
+        lines = []
+        if repte.bingo_line_rows:
+            lines += [{row * columns + col for col in range(columns)} for row in range(rows)]
+        if repte.bingo_line_columns:
+            lines += [{row * columns + col for row in range(rows)} for col in range(columns)]
+        if repte.bingo_line_diagonals and rows == columns:
+            lines += [
+                {i * columns + i for i in range(rows)},
+                {i * columns + (columns - i - 1) for i in range(rows)},
+            ]
+        return any(line <= done for line in lines)
+
+    def _award_key(self, milestone, mode, scope):
+        self.ensure_one()
+        if mode == "all":
+            return "student:%s" % self.alumne_id.id
+        if scope == "class":
+            return "class:%s" % (self.classe_id.id or 0)
+        if scope == "centre":
+            return "centre:%s" % (self.centre_id.id or 0)
+        return "challenge:%s" % self.repte_id.id
+
+    def _award_bingo_milestone(self, milestone):
+        self.ensure_one()
+        repte = self.repte_id
+        prefix = "bingo_line" if milestone == "line" else "bingo_full"
+        if not repte[prefix + "_enabled"]:
+            return False
+        mode, scope = repte[prefix + "_award_mode"], repte[prefix + "_scope"]
+        vals = {
+            "repte_id": repte.id,
+            "participacio_id": self.id,
+            "alumne_id": self.alumne_id.id,
+            "classe_id": self.classe_id.id or False,
+            "centre_id": self.centre_id.id or False,
+            "milestone": milestone,
+            "award_mode": mode,
+            "scope": scope,
+            "award_key": self._award_key(milestone, mode, scope),
+            "points": repte[prefix + "_points"],
+            "achieved_at": fields.Datetime.now(),
+        }
+        try:
+            with self.env.cr.savepoint():
+                premi = self.env["joc.lector.repte.premi"].create(vals)
+        except IntegrityError:
+            return False
+        self.env["joc.lector.punts.moviment"].create_from_repte_premi(premi)
+        return premi
+
+    def _check_and_award_bingo_milestones(self):
+        for record in self:
+            now = fields.Datetime.now()
+            if not record.bingo_line_achieved and record._has_completed_bingo_line():
+                record.write({"bingo_line_achieved": True, "bingo_line_achieved_at": now})
+                record._award_bingo_milestone("line")
+            required = record.repte_id.bingo_casella_ids.filtered("required")
+            if required and not record.bingo_full_achieved and not (required - record.bingo_casella_ids):
+                record.write({"bingo_full_achieved": True, "bingo_full_achieved_at": now})
+                record._award_bingo_milestone("full")
 
     def _apply_book_lectura(self, lectura):
         self.ensure_one()

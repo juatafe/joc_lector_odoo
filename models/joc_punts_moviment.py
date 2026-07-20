@@ -25,6 +25,7 @@ class JocLectorPuntsMoviment(models.Model):
 
     lectura_id = fields.Many2one("joc.lector.lectura", string="Lectura", ondelete="set null")
     repte_id = fields.Many2one("joc.lector.repte", string="Repte", ondelete="set null")
+    repte_premi_id = fields.Many2one("joc.lector.repte.premi", string="Premi", ondelete="set null")
 
     punts = fields.Integer(string="Punts", required=True, default=0)
     motiu = fields.Char(string="Motiu")
@@ -36,6 +37,11 @@ class JocLectorPuntsMoviment(models.Model):
             "joc_lector_punts_lectura_unique",
             "unique(lectura_id)",
             "Ja existix un moviment de punts per a esta lectura.",
+        ),
+        (
+            "joc_lector_punts_premi_unique",
+            "unique(repte_premi_id)",
+            "Ja existix un moviment de punts per a este premi.",
         ),
     ]
 
@@ -94,4 +100,23 @@ class JocLectorPuntsMoviment(models.Model):
         })
 
         self._refresh_passaport(participacio.alumne_id)
+        return movement
+
+    @api.model
+    def create_from_repte_premi(self, premi):
+        existing = self.search([("repte_premi_id", "=", premi.id)], limit=1)
+        if existing:
+            return existing
+        movement = self.create({
+            "alumne_id": premi.alumne_id.id,
+            "classe_id": premi.classe_id.id if premi.classe_id else False,
+            "centre_id": premi.centre_id.id if premi.centre_id else False,
+            "origen": "repte",
+            "repte_id": premi.repte_id.id,
+            "repte_premi_id": premi.id,
+            "punts": premi.points,
+            "motiu": "Bingo: %s" % dict(premi._fields["milestone"].selection)[premi.milestone],
+            "curs_academic": premi.repte_id.curs_academic,
+        })
+        self._refresh_passaport(premi.alumne_id)
         return movement

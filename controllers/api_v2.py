@@ -1431,6 +1431,9 @@ class JocLectorApiV2Controller(http.Controller):
             "nom": casella.name,
             "sequence": casella.sequence,
             "descripcio": self._text_or_none(casella.descripcio),
+            "condition_type": casella.condition_type,
+            "condition_value": self._text_or_none(casella.condition_value),
+            "required": casella.required,
             "completed": completed,
             "completada": completed,
             "llibre_ids": casella.llibre_ids.ids,
@@ -1463,6 +1466,20 @@ class JocLectorApiV2Controller(http.Controller):
             "published_at": repte.published_at,
             "finished_at": repte.finished_at,
             "participation_count": len(repte.participacio_ids),
+            "bingo_rows": repte.bingo_rows,
+            "bingo_columns": repte.bingo_columns,
+            "bingo_cell_count": len(repte.bingo_casella_ids),
+            "bingo_line_enabled": repte.bingo_line_enabled,
+            "bingo_line_points": repte.bingo_line_points,
+            "bingo_line_award_mode": repte.bingo_line_award_mode,
+            "bingo_line_scope": repte.bingo_line_scope,
+            "bingo_full_enabled": repte.bingo_full_enabled,
+            "bingo_full_points": repte.bingo_full_points,
+            "bingo_full_award_mode": repte.bingo_full_award_mode,
+            "bingo_full_scope": repte.bingo_full_scope,
+            "bingo_line_rows": repte.bingo_line_rows,
+            "bingo_line_columns": repte.bingo_line_columns,
+            "bingo_line_diagonals": repte.bingo_line_diagonals,
             "llibre_ids": repte.llibre_ids.ids,
             "llibres": [self._serialize_book_catalog(llibre) for llibre in repte.llibre_ids],
             "bingo_caselles": [
@@ -1808,6 +1825,27 @@ class JocLectorApiV2Controller(http.Controller):
             "classe_id": classe.id if classe else False,
             "llibre_ids": [(6, 0, valid_books.ids)],
         }
+        bingo_fields = {
+            "bingo_rows": ("bingo_rows", 1),
+            "bingo_columns": ("bingo_columns", 1),
+            "bingo_line_points": ("bingo_line_points", 0),
+            "bingo_full_points": ("bingo_full_points", 0),
+        }
+        for field_name, (param, default) in bingo_fields.items():
+            if self._has_param(param):
+                vals[field_name] = self._int_from_item(body, [param], default=default)
+        for field_name in (
+            "bingo_line_enabled", "bingo_full_enabled", "bingo_line_rows",
+            "bingo_line_columns", "bingo_line_diagonals",
+        ):
+            if self._has_param(field_name):
+                vals[field_name] = self._as_bool(self._param_raw(field_name), False)
+        for field_name in (
+            "bingo_line_award_mode", "bingo_full_award_mode",
+            "bingo_line_scope", "bingo_full_scope",
+        ):
+            if self._has_param(field_name):
+                vals[field_name] = self._param(field_name)
         if name:
             vals["name"] = name
         if self._has_param("descripcio") or self._has_param("description"):
@@ -1865,6 +1903,9 @@ class JocLectorApiV2Controller(http.Controller):
                     "name": cell_name,
                     "sequence": int(item.get("sequence") or item.get("ordre") or index * 10),
                     "descripcio": item.get("descripcio") or item.get("description") or False,
+                    "condition_type": item.get("condition_type") or "free",
+                    "condition_value": item.get("condition_value") or False,
+                    "required": self._as_bool(item.get("required"), True),
                     "llibre_ids": [(6, 0, cell_books.ids)],
                 }))
             repte.write({"bingo_casella_ids": commands})
@@ -1877,6 +1918,25 @@ class JocLectorApiV2Controller(http.Controller):
                     "Cal afegir almenys un llibre o una casella abans de publicar.",
                     status=409,
                 )
+            if repte.tipus == "bingo":
+                if not 2 <= repte.bingo_rows <= 6 or not 2 <= repte.bingo_columns <= 6:
+                    repte.write({"status": "draft"})
+                    return self._error("invalid_bingo_size", "La mida del bingo ha d'estar entre 2 × 2 i 6 × 6.", status=409)
+                if len(repte.bingo_casella_ids) != repte.bingo_rows * repte.bingo_columns:
+                    repte.write({"status": "draft"})
+                    return self._error("invalid_bingo_cell_count", "El nombre de caselles no coincidix amb les files i columnes.", status=409)
+                unconfigured = repte.bingo_casella_ids.filtered(
+                    lambda c: c.required and not (c.descripcio or c.condition_value or c.llibre_ids)
+                )
+                if unconfigured:
+                    repte.write({"status": "draft"})
+                    return self._error("unconfigured_bingo_cells", "Hi ha caselles obligatòries sense configurar.", status=409)
+                if repte.bingo_line_enabled and repte.bingo_line_points <= 0:
+                    repte.write({"status": "draft"})
+                    return self._error("invalid_line_prize", "El premi de línia ha de tindre més de zero punts.", status=409)
+                if repte.bingo_full_enabled and repte.bingo_full_points <= 0:
+                    repte.write({"status": "draft"})
+                    return self._error("invalid_full_prize", "El premi de cartó complet ha de tindre més de zero punts.", status=409)
             repte.write({
                 "published_at": repte.published_at or fields.Datetime.now(),
                 "finished_at": False,
