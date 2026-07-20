@@ -2509,6 +2509,10 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         })
 
     def _professor_profile_or_403(self):
+        profile, _token, error = self._professor_profile_token_or_403()
+        return profile, error
+
+    def _professor_profile_token_or_403(self):
         auth = (request.httprequest.headers.get("Authorization") or "").strip()
         if not auth:
             query_token = (request.httprequest.args.get("token_docent") or "").strip()
@@ -2518,22 +2522,62 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             raw_token = auth.split(" ", 1)[1].strip()
             profile, _token = request.env["joc.lector.professor.auth.token"].sudo().authenticate_raw_token(raw_token)
             if profile:
-                return profile, None
-            return None, self._error("unauthorized", "Token docent invalid o caducat.", status=401)
+                return profile, _token, None
+            return None, None, self._error("unauthorized", "Token docent invalid o caducat.", status=401)
 
         user = request.env.user
         is_public = bool(user and hasattr(user, "_is_public") and user._is_public())
         if not user or not user.id or is_public:
-            return None, self._error("unauthorized", "Cal sessió d'usuari docent.", status=401)
+            return None, None, self._error("unauthorized", "Cal sessió d'usuari docent.", status=401)
 
         profile = request.env["joc.lector.professor"].sudo().search([
             ("user_id", "=", user.id),
             ("active", "=", True),
         ], limit=1)
         if not profile:
-            return None, self._error("forbidden", "Usuari sense perfil docent de Joc Lector.", status=403)
+            return None, None, self._error("forbidden", "Usuari sense perfil docent de Joc Lector.", status=403)
 
-        return profile, None
+        return profile, None, None
+
+    def _assistance_audit(self, session, action, result="success", reason=None, **values):
+        return request.env["joc.lector.student.assistance.audit"].sudo().create({
+            "professor_id": session.professor_id.id,
+            "alumne_id": session.alumne_id.id,
+            "matricula_id": session.matricula_id.id,
+            "classe_id": session.classe_id.id,
+            "centre_id": session.centre_id.id,
+            "delegated_session_id": session.id,
+            "mode": session.mode,
+            "action": action,
+            "result": result,
+            "reason": self._text_or_none(reason),
+            **values,
+        })
+
+    def _delegated_session_or_401(self, profile):
+        raw_token = (
+            request.httprequest.headers.get("X-Delegated-Student-Token")
+            or self._param("delegated_token")
+            or ""
+        ).strip()
+        session = request.env[
+            "joc.lector.delegated.student.session"
+        ].sudo().authenticate_raw_token(raw_token, profile)
+        if not session:
+            return None, self._error(
+                "delegated_session_expired",
+                "La sessió d’assistència ha caducat.",
+                status=401,
+            )
+        if not self._professor_can_access_class(profile, session.classe_id):
+            self._assistance_audit(session, "access_denied", result="denied")
+            session.close_session()
+            return None, self._error(
+                "forbidden",
+                "No tens permís per accedir a este alumne o alumna.",
+                status=403,
+            )
+        return session, None
 
     def _professor_classes(self, profile):
         classes = profile.classe_ids.filtered(lambda classe: classe.active)
@@ -2888,6 +2932,9 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             if mat and mat.date_start:
                 dataActivacio = str(mat.date_start)
             serialized.append({
+                "server_id": alumne.id,
+                "serverId": alumne.id,
+                "matricula_id": mat.id if mat else None,
                 "ordre": idx,
                 "order": idx,
                 "position": idx,
@@ -2912,6 +2959,228 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             })
 
         return self._json({"ok": True, "alumnes": serialized})
+
+    def _active_enrollment_for_professor(self, profile, student_id):
+        try:
+            student_id = int(student_id)
+        except (TypeError, ValueError):
+            return False
+        matricula = request.env["joc.lector.matricula"].sudo().search([
+            ("alumne_id", "=", student_id),
+            ("state", "=", "active"),
+            ("alumne_id.active", "=", True),
+        ], limit=1)
+        if not matricula or not self._professor_can_access_class(profile, matricula.classe_id):
+            return False
+        return matricula
+
+    @http.route(
+        "/joc_lector/api/professor/alumne/<int:student_id>/delegated-session",
+        type="http", auth="public", methods=["POST"], csrf=False, cors="*",
+    )
+    def professor_student_delegated_session(self, student_id, **kwargs):
+        profile, professor_token, error = self._professor_profile_token_or_403()
+        if error:
+            return error
+        if not professor_token:
+            return self._error(
+                "teacher_token_required",
+                "No s'ha pogut obrir l'espai lector.",
+                status=401,
+            )
+        matricula = self._active_enrollment_for_professor(profile, student_id)
+        if not matricula:
+            _logger.warning(
+                "Denied delegated student access: professor=%s student=%s",
+                profile.id, student_id,
+            )
+            return self._error(
+                "forbidden",
+                "No tens permís per accedir a este alumne o alumna.",
+                status=403,
+            )
+        raw_token, session = request.env[
+            "joc.lector.delegated.student.session"
+        ].sudo().create_for_enrollment(profile, professor_token, matricula)
+        self._assistance_audit(session, "preview_started")
+        return self._json({
+            "ok": True,
+            "delegated_token": raw_token,
+            "mode": session.mode,
+            "date_expires": session.date_expires,
+            "permissions": session.permission_codes.split(","),
+            "student": {
+                "id": session.alumne_id.id,
+                "name": session.alumne_id.name,
+                "class_id": session.classe_id.id,
+                "class_name": session.classe_id.name,
+                "enrollment_id": session.matricula_id.id,
+            },
+        }, status=201)
+
+    @http.route(
+        "/joc_lector/api/professor/delegated-student/home",
+        type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*",
+    )
+    def professor_delegated_student_home(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+        session, error = self._delegated_session_or_401(profile)
+        if error:
+            return error
+        alumne = session.alumne_id
+        passaport = request.env["joc.lector.passaport"].sudo().search([
+            ("alumne_id", "=", alumne.id),
+        ], limit=1)
+        lectures = request.env["joc.lector.lectura"].sudo().search([
+            ("alumne_id", "=", alumne.id),
+        ], order="date_start desc, id desc", limit=200)
+        movements = request.env["joc.lector.punts.moviment"].sudo().search([
+            ("alumne_id", "=", alumne.id),
+        ], order="data desc, id desc", limit=100)
+        reptes = request.env["joc.lector.repte"].sudo().search([
+            ("active", "=", True),
+            "|", ("classe_id", "=", session.classe_id.id),
+            "|", ("centre_id", "=", session.centre_id.id),
+            ("tipus", "=", "global"),
+        ], order="data_inici desc, id desc", limit=100)
+        return self._json({
+            "ok": True,
+            "mode": session.mode,
+            "date_expires": session.date_expires,
+            "student": {
+                "id": alumne.id,
+                "name": alumne.name,
+                "class_name": session.classe_id.name,
+                "enrollment_state": session.matricula_id.state,
+                "enrollment_date": session.matricula_id.date_start,
+            },
+            "passport": {
+                "points": passaport.punts if passaport else 0,
+                "level": passaport.nivell if passaport else 1,
+                "books_read": passaport.llibres_llegits if passaport else 0,
+            },
+            "readings": [self._serialize_lectura(item) for item in lectures],
+            "challenges": [self._serialize_repte(item, alumne=alumne) for item in reptes],
+            "points_history": [{
+                "id": item.id,
+                "origin": item.origen,
+                "points": item.punts,
+                "reason": self._text_or_none(item.motiu),
+                "date": item.data,
+            } for item in movements],
+            "read_only": session.mode == "student_preview",
+        })
+
+    @http.route(
+        "/joc_lector/api/professor/delegated-student/enable-assistance",
+        type="http", auth="public", methods=["POST"], csrf=False, cors="*",
+    )
+    def professor_delegated_student_enable_assistance(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+        session, error = self._delegated_session_or_401(profile)
+        if error:
+            return error
+        session.write({
+            "mode": "student_assistance",
+            "permission_codes": "read_student_space,manage_unsubmitted_drafts",
+        })
+        self._assistance_audit(session, "assistance_enabled")
+        return self._json({
+            "ok": True,
+            "mode": session.mode,
+            "permissions": session.permission_codes.split(","),
+        })
+
+    @http.route(
+        "/joc_lector/api/professor/delegated-student/close",
+        type="http", auth="public", methods=["POST"], csrf=False, cors="*",
+    )
+    def professor_delegated_student_close(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+        session, error = self._delegated_session_or_401(profile)
+        if error:
+            return error
+        self._assistance_audit(session, "session_closed")
+        session.close_session()
+        return self._json({"ok": True})
+
+    @http.route(
+        "/joc_lector/api/professor/alumne/<int:student_id>/credential",
+        type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*",
+    )
+    def professor_student_credential(self, student_id, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+        matricula = self._active_enrollment_for_professor(profile, student_id)
+        if not matricula:
+            return self._error(
+                "forbidden",
+                "No tens permís per accedir a este alumne o alumna.",
+                status=403,
+            )
+        return self._json({
+            "ok": True,
+            "credential": self._serialize_alumne_label(
+                matricula.alumne_id, matricula.classe_id
+            ),
+        })
+
+    @http.route(
+        "/joc_lector/api/professor/alumne/<int:student_id>/regenerate-code",
+        type="http", auth="public", methods=["POST"], csrf=False, cors="*",
+    )
+    def professor_student_regenerate_code(self, student_id, **kwargs):
+        profile, professor_token, error = self._professor_profile_token_or_403()
+        if error:
+            return error
+        matricula = self._active_enrollment_for_professor(profile, student_id)
+        if not matricula:
+            return self._error(
+                "forbidden",
+                "No tens permís per accedir a este alumne o alumna.",
+                status=403,
+            )
+        alumne = matricula.alumne_id
+        old_hint = (alumne.codi_alumne or "")[-3:]
+        new_code = alumne._generate_unique_student_code()
+        alumne.write({"codi_alumne": new_code})
+        request.env["joc.lector.auth.token"].sudo().search([
+            ("alumne_id", "=", alumne.id),
+            ("active", "=", True),
+        ]).write({"active": False})
+        sessions = request.env["joc.lector.delegated.student.session"].sudo().search([
+            ("alumne_id", "=", alumne.id),
+            ("active", "=", True),
+        ])
+        sessions.write({"active": False, "date_closed": fields.Datetime.now()})
+        audit_session = sessions[:1]
+        if not audit_session and professor_token:
+            _raw, audit_session = request.env[
+                "joc.lector.delegated.student.session"
+            ].sudo().create_for_enrollment(profile, professor_token, matricula)
+            audit_session.close_session()
+        if audit_session:
+            self._assistance_audit(
+                audit_session,
+                "student_code_regenerated",
+                reason=self._param("reason"),
+                target_model="joc.lector.alumne",
+                target_record_id=alumne.id,
+                summary_before="codi acabat en %s" % old_hint,
+                summary_after="codi regenerat",
+            )
+        return self._json({
+            "ok": True,
+            "message": "Codi regenerat correctament. El codi anterior ja no és vàlid.",
+            "credential": self._serialize_alumne_label(alumne, matricula.classe_id),
+        })
 
     @http.route("/joc_lector/api/professor/classe/eliminar", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
     def professor_classe_eliminar(self, **kwargs):

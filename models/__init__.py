@@ -18,6 +18,7 @@ from . import joc_auth_token
 from . import joc_centre_admin_token
 from . import joc_professor_auth_code
 from . import joc_professor_auth_token
+from . import joc_delegated_student_session
 from . import joc_centre_admin_code_wizard
 from . import joc_professor_solicitud
 from . import joc_professor_invitation
