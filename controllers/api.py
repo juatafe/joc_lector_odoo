@@ -992,7 +992,7 @@ class JocLectorApiController(http.Controller):
             self._send_recovery_email(email, alumne, classe, raw_code)
         except Exception:
             return self._error(
-                "No s'ha pogut enviar el correu de recuperació. Revisa la configuració de correu d'Odoo.",
+                "No s'ha pogut enviar el correu de recuperació. Torna-ho a provar més tard.",
                 status=500,
                 code="email_send_failed",
             )

@@ -16,7 +16,7 @@ class JocLectorProfessor(models.Model):
     name = fields.Char(string="Nom", required=True, index=True)
     user_id = fields.Many2one(
         "res.users",
-        string="Usuari Odoo",
+        string="Usuari intern",
         required=True,
         ondelete="restrict",
         index=True,

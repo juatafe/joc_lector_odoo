@@ -40,6 +40,6 @@ class JocLectorReptePremi(models.Model):
         (
             "joc_lector_repte_premi_unique",
             "unique(repte_id, milestone, award_key)",
-            "Este premi ja ha sigut adjudicat.",
+            "Esta recompensa ja ha sigut atorgada.",
         ),
     ]

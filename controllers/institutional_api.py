@@ -876,7 +876,7 @@ class JocLectorInstitutionalApiController(http.Controller):
             )
             return self._error(
                 "mail_send_failed",
-                "No s'ha pogut enviar la sol.licitud d'acces. Revisa SMTP, cua mail.mail i logs d'Odoo.",
+                "No s'ha pogut enviar la sol·licitud d'accés. Torna-ho a provar més tard.",
                 status=500,
                 extra={"mail": dict(mail_info, error=str(exc))},
             )

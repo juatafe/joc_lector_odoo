@@ -1564,7 +1564,7 @@ class JocLectorApiV2Controller(http.Controller):
             <p><strong>Motiu:</strong><br/>%s</p>
             <p>Professor/a sol·licitant: %s (%s)</p>
             <p>Destinatari/ària responsable: %s</p>
-            <p>Entra a Odoo per revisar la fitxa abans d'arxivar-la o mantindre-la activa.</p>
+            <p>Entra al panell de Joc Lector per revisar la fitxa abans d'arxivar-la o mantindre-la activa.</p>
         """ % (
             html.escape(profile.name or ""),
             html.escape(llibre.name or ""),
@@ -2135,7 +2135,7 @@ class JocLectorApiV2Controller(http.Controller):
                 _logger.exception("Could not send professor auth code to %s", email)
                 return self._error(
                     "mail_send_failed",
-                    "No s'ha pogut enviar el codi docent. Revisa la configuracio de correu del servidor.",
+                    "No s'ha pogut enviar el codi docent. Torna-ho a provar més tard.",
                     status=500,
                 )
 
