@@ -122,6 +122,11 @@ def normalize_record(record):
     )
     publish_date = field_first(record, "264", "c") or field_first(record, "260", "c")
     main_author = field_first(record, "100", "a")
+    language_values = field_all(record, "041", "a")
+    if not language_values:
+        control_008 = control_field_data(record, "008") or ""
+        if len(control_008) >= 38:
+            language_values = [control_008[35:38]]
 
     authors = []
     if main_author:
@@ -149,6 +154,8 @@ def normalize_record(record):
         "publish_date": publish_date,
         "year": extract_year(publish_date),
         "pages": field_first(record, "300", "a"),
+        "language": language_values[0] if language_values else None,
+        "languages": language_values,
         "subjects": subjects,
     }
 
@@ -266,4 +273,3 @@ quit
             "query": query,
             "debug": output if not records else None,
         }
-

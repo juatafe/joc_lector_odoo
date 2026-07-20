@@ -79,13 +79,14 @@ def unique_values(values):
 
 def preferred_language(values):
     aliases = {
-        "cat": "ca", "ca": "ca", "val": "ca", "valencià": "ca", "català": "ca",
+        "val": "val", "valencià": "val", "valencia": "val",
+        "cat": "ca", "ca": "ca", "català": "ca", "catala": "ca",
         "spa": "es", "es": "es", "castellano": "es", "castellà": "es",
         "fre": "fr", "fra": "fr", "fr": "fr",
         "eng": "en", "en": "en",
     }
     normalized = [aliases.get(normalized_text(value), normalized_text(value)) for value in values or []]
-    for preferred in ("ca", "es"):
+    for preferred in ("val", "ca", "es"):
         if preferred in normalized:
             return preferred
     return next((value for value in normalized if value), None)
@@ -304,7 +305,7 @@ def work_key(book):
 
 
 def edition_score(book, query_text):
-    language_scores = {"ca": 400, "es": 300}
+    language_scores = {"val": 500, "ca": 400, "es": 300}
     title = normalized_text(book.get("title"))
     query = normalized_text(query_text)
     score = language_scores.get(book.get("language"), 0)
