@@ -1803,13 +1803,17 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             "name": repte.name,
             "nom": repte.name,
             "descripcio": self._text_or_none(repte.descripcio),
-            "tipus": repte.tipus,
+            "tipus": repte.scoring_type,
             "centre_id": repte.centre_id.id or None,
             "classe_id": repte.classe_id.id or None,
             "curs_academic": self._text_or_none(repte.curs_academic),
             "data_inici": repte.data_inici,
             "data_fi": repte.data_fi,
             "punts": repte.punts,
+            "points_per_item": repte.points_per_item,
+            "completion_bonus": repte.completion_bonus,
+            "calculated_max_points": repte.calculated_max_points,
+            "scoring_rule_version": self._text_or_none(repte.scoring_rule_version),
             "public": repte.public,
             "active": repte.active,
             "status": repte.status,
@@ -2137,8 +2141,9 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
 
         repte_id = self._param("id") or self._param("repte_id") or self._param("repteId")
         name = self._text_or_none(self._param("name") or self._param("nom") or self._param("title") or self._param("titol"))
-        tipus = (self._param("tipus") or self._param("type") or "individual").strip()
-        punts = self._int_from_item(body, ["punts", "points"], default=0)
+        scoring_type = (self._param("tipus") or self._param("type") or "llibres").strip()
+        if scoring_type in ("individual", "classe", "centre", "global"):
+            scoring_type = "llibres"
         classe_id = self._param("classe_id") or self._param("classeId")
         class_code = self._param("codi_classe") or self._param("class_code")
         llibre_ids = self._ids_from_value(
@@ -2161,8 +2166,13 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             caselles_raw = []
 
         if caselles_raw:
-            tipus = "bingo"
-        if tipus not in ("individual", "classe", "centre", "global", "bingo"):
+            scoring_type = "bingo"
+        allowed_scoring_types = (
+            "llibres", "pagines", "ressenyes", "periode", "colleccio",
+            "lectures_concretes", "atrapa_bandera", "enigma", "bingo",
+            "personalitzat",
+        )
+        if scoring_type not in allowed_scoring_types:
             return self._error("invalid_challenge_type", "El tipus de repte no és vàlid.")
         if not name and not repte_id:
             return self._error("missing_challenge_name", "Cal indicar el nom del repte.")
@@ -2191,7 +2201,9 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             return self._error("book_not_found", "Algun llibre del repte no existeix o no està actiu.", status=404)
 
         vals = {
-            "tipus": tipus,
+            "tipus": "bingo" if scoring_type == "bingo" else "individual",
+            "scoring_type": scoring_type,
+            "scoring_objective": max(1, self._int_from_item(body, ["objectiu", "target"], default=1)),
             "centre_id": (classe.centre_id.id if classe else profile.centre_id.id) or False,
             "classe_id": classe.id if classe else False,
             "llibre_ids": [(6, 0, valid_books.ids)],
@@ -2199,8 +2211,6 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         bingo_fields = {
             "bingo_rows": ("bingo_rows", 1),
             "bingo_columns": ("bingo_columns", 1),
-            "bingo_line_points": ("bingo_line_points", 0),
-            "bingo_full_points": ("bingo_full_points", 0),
         }
         for field_name, (param, default) in bingo_fields.items():
             if self._has_param(param):
@@ -2221,8 +2231,6 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             vals["name"] = name
         if self._has_param("descripcio") or self._has_param("description"):
             vals["descripcio"] = self._param("descripcio") or self._param("description") or False
-        if self._has_param("punts") or self._has_param("points"):
-            vals["punts"] = max(0, punts)
         if self._has_param("data_inici") or self._has_param("dataInici"):
             vals["data_inici"] = self._param("data_inici") or self._param("dataInici") or fields.Date.context_today(request.env.user)
         if self._has_param("data_fi") or self._has_param("dataFi"):
@@ -2345,10 +2353,8 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                 }))
             repte.write({"bingo_casella_ids": commands})
 
-        if repte.tipus == "bingo":
-            # Flutter només mostra la instantània. Odoo és l'única font de
-            # veritat dels punts oficials i ignora imports enviats pel client.
-            repte._calculate_official_bingo_rewards()
+        if not repte.participacio_ids or not repte.scoring_rule_version:
+            repte._apply_central_scoring()
 
         if requested_status == "published":
             if not repte.llibre_ids and not repte.bingo_casella_ids:

@@ -10,7 +10,7 @@
                 <field name="centre_id"/>
                 <field name="classe_id"/>
                 <field name="curs_academic"/>
-                <field name="punts"/>
+                <field name="calculated_max_points" string="Bonificació màxima"/>
                 <field name="llibre_ids" widget="many2many_tags"/>
                 <field name="active"/>
             </tree>
@@ -26,9 +26,13 @@
                     <group>
                         <group>
                             <field name="name"/>
-                            <field name="tipus"/>
+                            <field name="tipus" invisible="1"/>
+                            <field name="scoring_type"/>
                             <field name="curs_academic"/>
-                            <field name="punts"/>
+                            <field name="points_per_item" readonly="1"/>
+                            <field name="completion_bonus" readonly="1"/>
+                            <field name="calculated_max_points" readonly="1"/>
+                            <field name="scoring_rule_version" readonly="1"/>
                             <field name="llibre_ids" widget="many2many_tags"/>
                         </group>
                         <group>

@@ -3,7 +3,6 @@
 import unicodedata
 
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
 
 
 class JocLectorRepte(models.Model):
@@ -36,6 +35,22 @@ class JocLectorRepte(models.Model):
     data_inici = fields.Date(string="Data inici", default=fields.Date.context_today, required=True)
     data_fi = fields.Date(string="Data fi")
     punts = fields.Integer(string="Punts", default=0)
+    scoring_type = fields.Selection(
+        [
+            ("llibres", "Llegir llibres"), ("pagines", "Arribar a pàgines"),
+            ("ressenyes", "Fer ressenyes"), ("periode", "Repte per període"),
+            ("colleccio", "Col·lecció de lectures"),
+            ("lectures_concretes", "Lectures concretes"),
+            ("atrapa_bandera", "Gimcana lectora"), ("enigma", "Enigma lector"),
+            ("bingo", "Bingo lector"), ("personalitzat", "Personalitzat"),
+        ],
+        default="llibres", required=True, index=True,
+    )
+    scoring_objective = fields.Integer(default=1)
+    points_per_item = fields.Integer(readonly=True)
+    completion_bonus = fields.Integer(readonly=True)
+    calculated_max_points = fields.Integer(readonly=True)
+    scoring_rule_version = fields.Char(readonly=True)
     bingo_rows = fields.Integer(string="Files del bingo", default=1)
     bingo_columns = fields.Integer(string="Columnes del bingo", default=1)
     bingo_line_enabled = fields.Boolean(string="Premi de línia", default=False)
@@ -103,40 +118,33 @@ class JocLectorRepte(models.Model):
     )
     participacio_ids = fields.One2many("joc.lector.repte.participacio", "repte_id", string="Participacions")
 
-    def _calculate_official_bingo_rewards(self):
-        tariff = self.env["joc.lector.reward.tariff"].search(
-            [("code", "=", "official_bingo"), ("active", "=", True)],
-            order="version desc, id desc", limit=1,
-        )
-        if not tariff:
-            raise ValidationError("No hi ha cap tarifa oficial activa per al bingo.")
+    def _apply_central_scoring(self):
+        service = self.env["joc.lector.scoring.service"]
         for repte in self:
-            cells = max(1, repte.bingo_rows * repte.bingo_columns)
-
-            def multiplier(mode, scope):
-                if mode != "first":
-                    return 1.0
-                return {
-                    "class": tariff.first_class_multiplier,
-                    "centre": tariff.first_centre_multiplier,
-                    "challenge": tariff.first_community_multiplier,
-                }.get(scope, 1.0)
-
-            repte.write({
+            rule = service.challenge_rule(repte.scoring_type, repte.scoring_objective)
+            values = {
                 "reward_policy": "official",
-                "reward_tariff_id": tariff.id,
-                "reward_tariff_version": tariff.version,
+                "punts": rule["completion_bonus"],
+                "points_per_item": rule["points_per_item"],
+                "completion_bonus": rule["completion_bonus"],
+                "calculated_max_points": rule["maximum_points"],
+                "scoring_rule_version": rule["version"],
+                "reward_tariff_version": rule["version"],
                 "reward_calculated_at": fields.Datetime.now(),
-                "punts": 0,
-                "bingo_line_points": int(round(
-                    tariff.line_points_per_cell * max(repte.bingo_rows, repte.bingo_columns)
-                    * multiplier(repte.bingo_line_award_mode, repte.bingo_line_scope)
-                )) if repte.bingo_line_enabled else 0,
-                "bingo_full_points": int(round(
-                    tariff.full_points_per_cell * cells
-                    * multiplier(repte.bingo_full_award_mode, repte.bingo_full_scope)
-                )) if repte.bingo_full_enabled else 0,
-            })
+            }
+            if repte.scoring_type == "bingo":
+                values.update({
+                    "bingo_line_points": rule["line_points"] if repte.bingo_line_enabled else 0,
+                    "bingo_full_points": rule["full_points"] if repte.bingo_full_enabled else 0,
+                })
+            repte.write(values)
+
+    def _calculate_official_bingo_rewards(self):
+        for repte in self:
+            if repte.participacio_ids and repte.scoring_rule_version:
+                continue
+            repte.scoring_type = "bingo"
+            repte._apply_central_scoring()
 
     def _matches_scope(self, lectura):
         self.ensure_one()
