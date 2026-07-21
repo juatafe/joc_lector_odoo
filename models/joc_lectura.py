@@ -223,7 +223,7 @@ class JocLectorLectura(models.Model):
 
     def _compute_validation_points(self):
         self.ensure_one()
-        return 10
+        return self.env["joc.lector.scoring.service"].READING_POINTS
 
     def action_validar_per_professor(self, professor, decisio, visible_publicament=False, comentari=None):
         self.ensure_one()

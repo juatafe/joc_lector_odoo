@@ -31,7 +31,7 @@ class TestPointsAndRanking(TransactionCase):
             "estat_validacio": validation,
         })
 
-    def test_validation_is_ten_points_and_idempotent(self):
+    def test_validation_is_two_points_and_idempotent(self):
         reading = self._reading(self.students[0])
         self.assertEqual(reading.punts_generats, 0)
         reading.action_validar_per_professor(False, "acceptada")
@@ -40,10 +40,10 @@ class TestPointsAndRanking(TransactionCase):
             ("alumne_id", "=", self.students[0].id),
             ("tipus", "=", "lectura_validada"),
         ])
-        self.assertEqual(sum(movements.mapped("punts")), 10)
-        self.assertEqual(reading.punts_generats, 10)
+        self.assertEqual(sum(movements.mapped("punts")), 2)
+        self.assertEqual(reading.punts_generats, 2)
 
-    def test_cancellation_is_auditable_and_revalidation_restores_ten(self):
+    def test_cancellation_is_auditable_and_revalidation_restores_two(self):
         reading = self._reading(self.students[0])
         reading.action_validar_per_professor(False, "acceptada")
         reading.action_validar_per_professor(False, "no_acceptada")
@@ -52,9 +52,9 @@ class TestPointsAndRanking(TransactionCase):
         cancellation = self.env["joc.lector.punts.moviment"].search([
             ("alumne_id", "=", self.students[0].id), ("tipus", "=", "anullacio"),
         ])
-        self.assertEqual(cancellation.punts, -10)
+        self.assertEqual(cancellation.punts, -2)
         reading.action_validar_per_professor(False, "acceptada")
-        self.assertEqual(self.students[0].get_points_summary()["total_points"], 10)
+        self.assertEqual(self.students[0].get_points_summary()["total_points"], 2)
 
     def test_dense_ranking_and_visibility(self):
         Mov = self.env["joc.lector.punts.moviment"]

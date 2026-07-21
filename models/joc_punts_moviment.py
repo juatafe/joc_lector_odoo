@@ -98,7 +98,8 @@ class JocLectorPuntsMoviment(models.Model):
 
     @api.model
     def create_from_lectura(self, lectura):
-        reference = "reading:%s" % lectura.id
+        target_points = self.env["joc.lector.scoring.service"].READING_POINTS
+        reference = "reading_validated:%s" % lectura.id
         existing = self.search([("lectura_id", "=", lectura.id)], limit=1)
         if existing:
             if not existing.reference_key:
@@ -109,7 +110,7 @@ class JocLectorPuntsMoviment(models.Model):
                 ("active", "=", True),
             ])
             balance = sum(related.mapped("punts"))
-            if balance >= 10:
+            if balance >= target_points:
                 return existing
             operation_uid = "%s:revalidated:%s" % (reference, len(related))
             movement = self.create({
@@ -118,7 +119,7 @@ class JocLectorPuntsMoviment(models.Model):
                 "centre_id": lectura.centre_id.id if lectura.centre_id else False,
                 "origen": "lectura",
                 "tipus": "lectura_validada",
-                "punts": 10 - balance,
+                "punts": target_points - balance,
                 "motiu": "Nova validació de lectura",
                 "operation_uid": operation_uid,
                 "reference_key": reference,
@@ -135,7 +136,7 @@ class JocLectorPuntsMoviment(models.Model):
             "origen": "lectura",
             "tipus": "lectura_validada",
             "lectura_id": lectura.id,
-            "punts": 10,
+            "punts": target_points,
             "motiu": "Validació lectura acceptada",
             "operation_uid": "%s:validated" % reference,
             "reference_key": reference,
@@ -191,7 +192,7 @@ class JocLectorPuntsMoviment(models.Model):
 
     @api.model
     def cancel_lectura_points(self, lectura, professor=False, reason=None):
-        reference = "reading:%s" % lectura.id
+        reference = "reading_validated:%s" % lectura.id
         movements = self.search([
             ("alumne_id", "=", lectura.alumne_id.id),
             "|", ("reference_key", "=", reference), ("lectura_id", "=", lectura.id),

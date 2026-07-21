@@ -1814,6 +1814,14 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             "completion_bonus": repte.completion_bonus,
             "calculated_max_points": repte.calculated_max_points,
             "scoring_rule_version": self._text_or_none(repte.scoring_rule_version),
+            "required_readings": repte.scoring_objective,
+            "reading_points_per_item": 2,
+            "challenge_points_per_item": repte.points_per_item,
+            "maximum_challenge_bonus": repte.calculated_max_points,
+            "maximum_base_reading_points": repte.scoring_objective * 2,
+            "maximum_total_points": (
+                repte.calculated_max_points + repte.scoring_objective * 2
+            ),
             "readings_per_category": repte.readings_per_category,
             "etiquetes": json.loads(repte.collection_categories_json or "[]"),
             "public": repte.public,

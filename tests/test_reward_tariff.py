@@ -33,7 +33,7 @@ class TestOfficialRewardTariff(TransactionCase):
         self.assertGreater(first.bingo_full_points, 0)
         self.assertEqual(first.bingo_line_points, 18)
         self.assertEqual(first.bingo_full_points, 108)
-        self.assertEqual(first.scoring_rule_version, "2026.1")
+        self.assertEqual(first.scoring_rule_version, "2026.2")
 
     def test_central_rules_cover_every_challenge_type(self):
         service = self.env["joc.lector.scoring.service"]
@@ -42,7 +42,7 @@ class TestOfficialRewardTariff(TransactionCase):
             "pagines": 20,
             "ressenyes": 20,
             "periode": 20,
-            "colleccio": 30,
+            "colleccio": 6,
             "lectures_concretes": 30,
             "atrapa_bandera": 35,
             "enigma": 15,
@@ -51,7 +51,7 @@ class TestOfficialRewardTariff(TransactionCase):
         for challenge_type, maximum in expected.items():
             rule = service.challenge_rule(challenge_type, 3)
             self.assertEqual(rule["maximum_points"], maximum)
-            self.assertEqual(rule["version"], "2026.1")
+            self.assertEqual(rule["version"], "2026.2")
 
     def test_legacy_points_are_not_recalculated_automatically(self):
         legacy = self.Repte.create({
