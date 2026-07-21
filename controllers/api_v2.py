@@ -1853,6 +1853,20 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                 for index, casella in enumerate(repte.bingo_casella_ids)
             ],
         }
+        if repte.scoring_type != "colleccio":
+            data.pop("readings_per_category", None)
+            data.pop("etiquetes", None)
+        if repte.scoring_type != "bingo":
+            for field_name in (
+                "bingo_rows", "bingo_columns", "bingo_cell_count",
+                "bingo_line_enabled", "bingo_line_points",
+                "bingo_line_award_mode", "bingo_line_scope",
+                "bingo_full_enabled", "bingo_full_points",
+                "bingo_full_award_mode", "bingo_full_scope",
+                "bingo_line_rows", "bingo_line_columns",
+                "bingo_line_diagonals", "bingo_caselles",
+            ):
+                data.pop(field_name, None)
         if participacio:
             data.update({
                 "participacio_id": participacio.id,
