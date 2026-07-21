@@ -17,7 +17,38 @@ readings = Lectura.search([
     ("state", "=", "finished"),
     ("estat_validacio", "=", "acceptada"),
 ])
-summary = {"validated_readings": len(readings), "create": 0, "normalise": 0, "unchanged": 0}
+summary = {
+    "validated_readings": len(readings),
+    "create": 0,
+    "normalise": 0,
+    "unchanged": 0,
+    "classify_movements": 0,
+}
+
+for movement in Moviment.search([]):
+    expected_type = movement.tipus
+    if movement.origen == "lectura":
+        expected_type = "lectura_validada"
+    elif movement.repte_premi_id:
+        expected_type = (
+            "linia_repte"
+            if movement.repte_premi_id.milestone == "line"
+            else "repte_complet"
+        )
+    elif movement.origen == "repte":
+        expected_type = "repte_complet"
+    elif movement.punts < 0:
+        expected_type = "anullacio"
+    else:
+        expected_type = "ajust_docent"
+    expected_operation = movement.operation_uid or "legacy:movement:%s" % movement.id
+    if expected_type != movement.tipus or not movement.operation_uid:
+        summary["classify_movements"] += 1
+        if not DRY_RUN:
+            movement.write({
+                "tipus": expected_type,
+                "operation_uid": expected_operation,
+            })
 
 for reading in readings:
     movement = Moviment.search([("lectura_id", "=", reading.id)], limit=1)
