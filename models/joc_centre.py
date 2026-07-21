@@ -35,6 +35,16 @@ class JocLectorCentre(models.Model):
     )
     tic_nom = fields.Char(string="Nom contacte TIC")
     tic_email = fields.Char(string="Email contacte TIC")
+    legal_name = fields.Char(string="Denominació jurídica")
+    privacy_contact_email = fields.Char(string="Contacte de privacitat")
+    dpo_name = fields.Char(string="Delegat/da de protecció de dades")
+    dpo_email = fields.Char(string="Correu del DPD")
+    retention_policy = fields.Text(string="Política de conservació")
+    privacy_policy_version = fields.Char(string="Versió de privacitat")
+    privacy_policy_accepted_at = fields.Datetime(string="Informació de privacitat registrada")
+    data_processing_agreement_accepted_at = fields.Datetime(
+        string="Acord d'encàrrec del tractament acceptat"
+    )
     admin_code_hash = fields.Char(string="Hash codi administracio", copy=False)
     admin_code_expires_at = fields.Datetime(string="Caducitat codi admin", copy=False)
     admin_code_last_sent = fields.Datetime(string="Ultim enviament codi admin")

@@ -51,6 +51,18 @@
                         </group>
                     </group>
                     <notebook>
+                        <page string="Protecció de dades">
+                            <group>
+                                <field name="legal_name"/>
+                                <field name="privacy_contact_email"/>
+                                <field name="dpo_name"/>
+                                <field name="dpo_email"/>
+                                <field name="retention_policy"/>
+                                <field name="privacy_policy_version" readonly="1"/>
+                                <field name="privacy_policy_accepted_at" readonly="1"/>
+                                <field name="data_processing_agreement_accepted_at" readonly="1"/>
+                            </group>
+                        </page>
                         <page string="Classes">
                             <field name="classe_ids">
                                 <tree>

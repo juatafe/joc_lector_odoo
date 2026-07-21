@@ -15,6 +15,8 @@ _logger = logging.getLogger(__name__)
 
 
 class JocLectorInstitutionalApiController(http.Controller):
+    PRIVACY_VERSION = "2026-07-21"
+    PRIVACY_EFFECTIVE_DATE = "2026-07-21"
     def _json(self, payload, status=200):
         response = Response(
             json.dumps(payload, ensure_ascii=False, default=str),
@@ -37,6 +39,41 @@ class JocLectorInstitutionalApiController(http.Controller):
         if extra:
             payload.update(extra)
         return self._json(payload, status=status)
+
+    @http.route(
+        ["/joc_lector/api/legal/privacitat", "/joc_lector/api/legal/privacy"],
+        type="http", auth="public", methods=["GET"], csrf=False, cors="*",
+    )
+    def legal_privacy(self, **kwargs):
+        return self._json({
+            "ok": True,
+            "version": self.PRIVACY_VERSION,
+            "effective_date": self.PRIVACY_EFFECTIVE_DATE,
+            "updated_at": self.PRIVACY_EFFECTIVE_DATE,
+            "language": "ca-ES-valencia",
+            "controller": {
+                "role": "El centre educatiu que activa i utilitza Joc Lector",
+            },
+            "processor": {
+                "name": "Joc Lector",
+                "technical_provider": "Juan Bautista Talens Felis",
+                "contact_email": "joc-lector@provestalens.es",
+            },
+            "content": {
+                "student_data": "Dades lectores pseudonimitzades, sense identificadors directes.",
+                "student_access": ["codi de classe", "codi individual", "pseudònim lector"],
+                "purposes": [
+                    "passaport lector", "revisió de lectures", "punts i progrés",
+                    "reptes educatius", "acompanyament docent", "seguretat del servici",
+                ],
+                "commercial_use": False,
+            },
+            "contacts": {
+                "technical": "joc-lector@provestalens.es",
+                "rights": "El centre educatiu responsable",
+                "supervisory_authority": "Agència Espanyola de Protecció de Dades",
+            },
+        })
 
     def _payload(self):
         if request.httprequest.method == "GET":
@@ -416,6 +453,14 @@ class JocLectorInstitutionalApiController(http.Controller):
                 },
             )
 
+        privacy_accepted = self._as_bool(
+            self._param_raw("privacy_accepted", self._param_raw("privacyAccepted")),
+            False,
+        )
+        privacy_version = (
+            self._param("privacy_version") or self._param("privacyVersion")
+            or self.PRIVACY_VERSION
+        ).strip()
         centre = Centre.create({
             "name": name,
             "code": self._centre_code_from_email(email_oficial),
@@ -425,6 +470,9 @@ class JocLectorInstitutionalApiController(http.Controller):
             "tic_email": tic_email or False,
             "estat": "actiu",
             "ranking_public": False,
+            "privacy_contact_email": email_oficial,
+            "privacy_policy_version": privacy_version,
+            "privacy_policy_accepted_at": fields.Datetime.now() if privacy_accepted else False,
         })
 
         raw_code = centre.set_new_admin_code()
