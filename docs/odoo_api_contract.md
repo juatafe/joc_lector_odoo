@@ -56,6 +56,17 @@ codi de classe i, si s'envien alumnes, també els codis d'alumne. També
 s'accepten els àlies `/joc_lector/api/professor/classes/crear` i
 `/joc_lector/api/professor/classe/crear`.
 
+`GET /joc_lector/api/professor/classes` retorna la fotografia autoritativa de
+classes actives del perfil docent autenticat i del seu centre. El client ha de
+substituir la seua llista completa per `classes`; no ha de fusionar-la amb cap
+còpia local. La resposta porta `Cache-Control: no-store, no-cache`, `Pragma:
+no-cache` i `Expires: 0`.
+
+`POST /joc_lector/api/professor/classe/eliminar` requerix l'identificador real
+d'Odoo (`classe_id`, `server_id` o els seus àlies camelCase). Després de
+desactivar la classe, la resposta inclou també `classes` i `count` amb la nova
+fotografia completa, apta per a substituir immediatament l'estat del client.
+
 ```json
 {
   "nom": "6é A",

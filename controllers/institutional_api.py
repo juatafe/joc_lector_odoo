@@ -16,11 +16,15 @@ _logger = logging.getLogger(__name__)
 
 class JocLectorInstitutionalApiController(http.Controller):
     def _json(self, payload, status=200):
-        return Response(
+        response = Response(
             json.dumps(payload, ensure_ascii=False, default=str),
             status=status,
             content_type="application/json; charset=utf-8",
         )
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+        return response
 
     def _error(self, code, message, status=400, extra=None):
         payload = {

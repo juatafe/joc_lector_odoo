@@ -28,6 +28,7 @@ class JocLectorApiV2Controller(http.Controller):
         )
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
         return response
 
     def _payload(self):
@@ -2718,20 +2719,30 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         return session, None
 
     def _professor_classes(self, profile):
-        classes = profile.classe_ids.filtered(lambda classe: classe.active)
-        fallback = request.env["joc.lector.classe"].sudo().search([
+        """Return the authoritative active class snapshot for one teacher profile.
+
+        Do not build this recordset from cached/prefetched relational values.  A
+        single database search makes every request an independent snapshot and
+        the centre constraint prevents a legacy res.users relation from leaking
+        classes belonging to another profile/centre of the same Odoo user.
+        """
+        return request.env["joc.lector.classe"].sudo().with_context(active_test=True).search([
             ("active", "=", True),
+            ("centre_id", "=", profile.centre_id.id),
             "|",
-            ("professor_ids", "in", profile.user_id.id),
             ("professor_joc_ids", "in", profile.id),
-        ])
-        return (classes | fallback)
+            ("professor_ids", "in", profile.user_id.id),
+        ], order="curs_academic desc, name, id")
 
     def _professor_can_access_class(self, profile, classe):
         return bool(
-            profile in classe.professor_joc_ids
-            or profile.user_id in classe.professor_ids
-            or classe in profile.classe_ids
+            classe
+            and classe.active
+            and classe.centre_id == profile.centre_id
+            and (
+                profile in classe.professor_joc_ids
+                or profile.user_id in classe.professor_ids
+            )
         )
 
     def _professor_class_or_error(self, profile):
@@ -2793,11 +2804,20 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
 
     @http.route("/joc_lector/api/professor/classes", type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*")
     def professor_classes(self, **kwargs):
-        profile, error = self._professor_profile_or_403()
+        profile, professor_token, error = self._professor_profile_token_or_403()
         if error:
             return error
 
         classes = self._professor_classes(profile)
+        _logger.info(
+            "Teacher class snapshot url=%s professor_id=%s centre_id=%s auth=%s count=%s ids=%s",
+            request.httprequest.path,
+            profile.id,
+            profile.centre_id.id,
+            "token:...%s" % professor_token.token_hint if professor_token else "odoo-session",
+            len(classes),
+            classes.ids,
+        )
         return self._json({
             "ok": True,
             "count": len(classes),
@@ -3333,12 +3353,27 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
 
     @http.route("/joc_lector/api/professor/classe/eliminar", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
     def professor_classe_eliminar(self, **kwargs):
-        profile, error = self._professor_profile_or_403()
+        profile, professor_token, error = self._professor_profile_token_or_403()
         if error:
             return error
 
         classe, error = self._professor_class_or_error(profile)
         if error:
+            requested_id = (
+                self._param("classe_id")
+                or self._param("classeId")
+                or self._param("server_id")
+                or self._param("serverId")
+            )
+            _logger.warning(
+                "Teacher class deletion url=%s professor_id=%s centre_id=%s auth=%s "
+                "requested_id=%s result=rejected",
+                request.httprequest.path,
+                profile.id,
+                profile.centre_id.id,
+                "token:...%s" % professor_token.token_hint if professor_token else "odoo-session",
+                requested_id,
+            )
             return error
 
         matricules = request.env["joc.lector.matricula"].sudo().search([
@@ -3351,18 +3386,37 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                 "date_end": fields.Date.context_today(request.env.user),
             })
 
+        deleted_class_id = classe.id
         classe.sudo().write({"active": False})
         if classe in profile.classe_ids:
             profile.sudo().write({"classe_ids": [(3, classe.id)]})
+
+        # Return the new authoritative snapshot as well as the deletion result.
+        # Clients can replace their complete list immediately and should still
+        # issue GET /professor/classes when re-entering or manually refreshing.
+        classes = self._professor_classes(profile)
+        _logger.info(
+            "Teacher class deletion url=%s professor_id=%s centre_id=%s auth=%s "
+            "deleted_id=%s result=success remaining_count=%s remaining_ids=%s",
+            request.httprequest.path,
+            profile.id,
+            profile.centre_id.id,
+            "token:...%s" % professor_token.token_hint if professor_token else "odoo-session",
+            deleted_class_id,
+            len(classes),
+            classes.ids,
+        )
 
         return self._json({
             "ok": True,
             "message": "Classe desactivada correctament.",
             "closed_matricules": len(matricules),
+            "count": len(classes),
+            "classes": [self._serialize_classe(item) for item in classes],
             "classe": {
-                "id": classe.id,
-                "server_id": classe.id,
-                "serverId": classe.id,
+                "id": deleted_class_id,
+                "server_id": deleted_class_id,
+                "serverId": deleted_class_id,
                 "active": classe.active,
             },
         })
