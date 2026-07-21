@@ -2628,6 +2628,135 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         ranking = alumne.get_ranking_snapshot()
         return self._json({"ok": True, **ranking})
 
+    @http.route(
+        "/joc_lector/api/alumne/punts/resum",
+        type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*",
+    )
+    def alumne_punts_resum(self, **kwargs):
+        alumne, error = self._student_or_401()
+        if error:
+            return error
+        return self._json({"ok": True, **alumne.get_points_summary()})
+
+    @http.route(
+        "/joc_lector/api/alumne/classificacio",
+        type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*",
+    )
+    def alumne_classificacio(self, **kwargs):
+        alumne, error = self._student_or_401()
+        if error:
+            return error
+        summary = alumne.get_points_summary()
+        if not summary["ranking_visible"]:
+            return self._json({
+                "ok": True,
+                "ranking_visible": False,
+                "message": "La classificació no està visible en esta classe.",
+                "summary": summary,
+                "ranking": [],
+            })
+        ranking = alumne._class_ranking_rows()
+        current_index = next(
+            (index for index, row in enumerate(ranking) if row["is_current"]), 0
+        )
+        visible_indexes = set(range(min(10, len(ranking))))
+        visible_indexes.update(range(max(0, current_index - 2), min(len(ranking), current_index + 3)))
+        visible = []
+        previous_index = None
+        for index in sorted(visible_indexes):
+            if previous_index is not None and index > previous_index + 1:
+                visible.append({"separator": True})
+            visible.append(ranking[index])
+            previous_index = index
+        return self._json({
+            "ok": True,
+            "ranking_visible": True,
+            "summary": summary,
+            "ranking": visible,
+        })
+
+    @http.route(
+        "/joc_lector/api/alumne/punts/historial",
+        type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*",
+    )
+    def alumne_punts_historial(self, **kwargs):
+        alumne, error = self._student_or_401()
+        if error:
+            return error
+        movements = request.env["joc.lector.punts.moviment"].sudo().search([
+            ("alumne_id", "=", alumne.id),
+        ], order="data desc, id desc", limit=500)
+        return self._json({
+            "ok": True,
+            "movements": [{
+                "id": item.id,
+                "type": item.tipus,
+                "points": item.punts,
+                "reason": self._text_or_none(item.motiu),
+                "date": item.data,
+                "reading_id": item.lectura_id.id or None,
+                "challenge_id": item.repte_id.id or None,
+                "active": item.active,
+            } for item in movements],
+        })
+
+    @http.route(
+        "/joc_lector/api/professor/classe/classificacio",
+        type="http", auth="public", methods=["GET", "POST"], csrf=False, cors="*",
+    )
+    def professor_classe_classificacio(self, **kwargs):
+        profile, error = self._professor_profile_or_403()
+        if error:
+            return error
+        classe, error = self._professor_class_or_error(profile)
+        if error:
+            return error
+        students = classe.matricula_ids.filtered(
+            lambda enrollment: enrollment.state == "active" and enrollment.alumne_id.active
+        ).mapped("alumne_id")
+        ranking = students[:1]._class_ranking_rows() if students else []
+        movements = request.env["joc.lector.punts.moviment"].sudo()
+        for row in ranking:
+            student = students.filtered(lambda item: item.app_uid == row["student_id"])
+            summary = student.get_points_summary() if student else {}
+            last = movements.search([
+                ("alumne_id", "=", student.id), ("classe_id", "=", classe.id),
+            ], order="data desc, id desc", limit=1) if student else movements.browse([])
+            row.update({
+                "validated_pages": summary.get("validated_pages", 0),
+                "reading_points": summary.get("reading_points", 0),
+                "challenge_points": summary.get("challenge_points", 0),
+                "adjustment_points": summary.get("adjustment_points", 0),
+                "last_updated": last.data if last else None,
+            })
+        requested_student = (self._param("student_id") or "").strip()
+        history = []
+        if requested_student:
+            student = students.filtered(lambda item: item.app_uid == requested_student)[:1]
+            if not student:
+                return self._error("student_not_found", "L'alumne no pertany a la classe.", status=404)
+            student_movements = movements.search([
+                ("alumne_id", "=", student.id), ("classe_id", "=", classe.id),
+            ], order="data desc, id desc", limit=500)
+            history = [{
+                "id": item.id,
+                "type": item.tipus,
+                "points": item.punts,
+                "reason": self._text_or_none(item.motiu),
+                "date": item.data,
+                "reading_id": item.lectura_id.id or None,
+                "challenge_id": item.repte_id.id or None,
+                "active": item.active,
+            } for item in student_movements]
+        return self._json({
+            "ok": True,
+            "class_id": classe.id,
+            "class_name": classe.name,
+            "ranking_visible": bool(classe.ranking_classe_actiu or classe.centre_id.ranking_public),
+            "ranking": ranking,
+            "points_history": history,
+        })
+
     @http.route([
         "/joc_lector/api/professor/demanar_codi",
         "/joc_lector/api/professor/enviar_codi",

@@ -223,17 +223,11 @@ class JocLectorLectura(models.Model):
 
     def _compute_validation_points(self):
         self.ensure_one()
-        points = 0
-        if self.state == "finished":
-            points += 30
-        if self.ressenya and str(self.ressenya).strip():
-            points += 20
-        if self.valoracio:
-            points += 5
-        return points
+        return 10
 
     def action_validar_per_professor(self, professor, decisio, visible_publicament=False, comentari=None):
         self.ensure_one()
+        estava_acceptada = self.estat_validacio == "acceptada"
 
         valid_decisions = {"acceptada", "cal_completar", "no_acceptada"}
         if decisio not in valid_decisions:
@@ -259,6 +253,8 @@ class JocLectorLectura(models.Model):
             vals["state"] = "finished"
         else:
             vals["punts_generats"] = 0
+            vals["punts_obtinguts"] = 0
+            vals["points_applied"] = False
 
         self.write(vals)
 
@@ -266,6 +262,12 @@ class JocLectorLectura(models.Model):
             self._sync_approved_review_from_reading(visible_publicament=visible_publicament)
             self.env["joc.lector.punts.moviment"].create_from_lectura(self)
             self.env["joc.lector.repte"].apply_accepted_reading(self)
+        elif estava_acceptada:
+            self.env["joc.lector.punts.moviment"].cancel_lectura_points(
+                self,
+                professor=professor,
+                reason="La validació de la lectura ha sigut anul·lada: %s" % decisio,
+            )
 
         return True
 

@@ -10,10 +10,14 @@
                 <field name="classe_id"/>
                 <field name="centre_id"/>
                 <field name="origen"/>
+                <field name="tipus"/>
                 <field name="lectura_id"/>
                 <field name="repte_id"/>
                 <field name="punts"/>
                 <field name="motiu"/>
+                <field name="professor_id"/>
+                <field name="operation_uid" optional="hide"/>
+                <field name="active"/>
                 <field name="curs_academic"/>
             </tree>
         </field>
@@ -31,10 +35,15 @@
                         <field name="classe_id"/>
                         <field name="centre_id"/>
                         <field name="origen"/>
+                        <field name="tipus"/>
                         <field name="lectura_id"/>
                         <field name="repte_id"/>
                         <field name="punts"/>
                         <field name="motiu"/>
+                        <field name="professor_id"/>
+                        <field name="operation_uid" readonly="1"/>
+                        <field name="reference_key" readonly="1"/>
+                        <field name="active"/>
                         <field name="curs_academic"/>
                     </group>
                 </sheet>

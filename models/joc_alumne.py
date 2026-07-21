@@ -189,41 +189,114 @@ class JocLectorAlumne(models.Model):
 
     def get_ranking_snapshot(self):
         self.ensure_one()
-        Mov = self.env["joc.lector.punts.moviment"].sudo()
-
-        total_me = sum(Mov.search([("alumne_id", "=", self.id)]).mapped("punts"))
-
-        def _position(domain):
-            rows = Mov.read_group(domain, ["punts:sum"], ["alumne_id"])
-            if not rows:
-                return 0, 0
-
-            ranking = sorted(rows, key=lambda r: r.get("punts_sum", 0), reverse=True)
-            total = len(ranking)
-            position = 0
-            for idx, row in enumerate(ranking, start=1):
-                alumne_ref = row.get("alumne_id")
-                if alumne_ref and alumne_ref[0] == self.id:
-                    position = idx
-                    break
-            return position, total
-
-        classe_pos, classe_total = _position([
-            ("classe_id", "=", self.current_classe_id.id),
-        ]) if self.current_classe_id else (0, 0)
-
-        centre_pos, centre_total = _position([
-            ("centre_id", "=", self.centre_actual_id.id),
-        ]) if self.centre_actual_id else (0, 0)
-
-        global_pos, global_total = _position([])
-
+        summary = self.get_points_summary()
         return {
-            "punts_totals": total_me,
-            "posicio_classe": classe_pos,
-            "total_classe": classe_total,
-            "posicio_centre": centre_pos,
-            "total_centre": centre_total,
-            "posicio_global": global_pos,
-            "total_global": global_total,
+            "punts_totals": summary["total_points"],
+            "posicio_classe": summary["position"] if summary["ranking_visible"] else 0,
+            "total_classe": summary["participants"] if summary["ranking_visible"] else 0,
+            "posicio_centre": 0,
+            "total_centre": 0,
+            "posicio_global": 0,
+            "total_global": 0,
+            **summary,
+        }
+
+    def _class_ranking_rows(self):
+        self.ensure_one()
+        classe = self.current_classe_id
+        if not classe:
+            return []
+        students = classe.matricula_ids.filtered(
+            lambda enrollment: enrollment.state == "active" and enrollment.alumne_id.active
+        ).mapped("alumne_id")
+        Mov = self.env["joc.lector.punts.moviment"].sudo()
+        grouped = Mov.read_group([
+            ("alumne_id", "in", students.ids),
+            ("classe_id", "=", classe.id),
+            ("active", "=", True),
+        ], ["punts:sum"], ["alumne_id"])
+        totals = {
+            row["alumne_id"][0]: row.get("punts_sum", 0)
+            for row in grouped if row.get("alumne_id")
+        }
+        readings = self.env["joc.lector.lectura"].sudo().read_group([
+            ("alumne_id", "in", students.ids),
+            ("classe_id", "=", classe.id),
+            ("active", "=", True),
+            ("state", "=", "finished"),
+            ("estat_validacio", "=", "acceptada"),
+        ], ["alumne_id"], ["alumne_id"])
+        reading_counts = {
+            row["alumne_id"][0]: row.get("alumne_id_count", 0)
+            for row in readings if row.get("alumne_id")
+        }
+        challenges = self.env["joc.lector.repte.participacio"].sudo().read_group([
+            ("alumne_id", "in", students.ids),
+            ("classe_id", "=", classe.id),
+            ("completat", "=", True),
+        ], ["alumne_id"], ["alumne_id"])
+        challenge_counts = {
+            row["alumne_id"][0]: row.get("alumne_id_count", 0)
+            for row in challenges if row.get("alumne_id")
+        }
+        ordered = sorted(students, key=lambda student: (-totals.get(student.id, 0), student.id))
+        dense_position = 0
+        previous_points = None
+        result = []
+        for student in ordered:
+            points = totals.get(student.id, 0)
+            if previous_points is None or points != previous_points:
+                dense_position += 1
+                previous_points = points
+            result.append({
+                "student_id": student.app_uid,
+                "reader_alias": student.name,
+                "position": dense_position,
+                "total_points": points,
+                "validated_books": reading_counts.get(student.id, 0),
+                "completed_challenges": challenge_counts.get(student.id, 0),
+                "is_current": student.id == self.id,
+            })
+        return result
+
+    def get_points_summary(self):
+        self.ensure_one()
+        Mov = self.env["joc.lector.punts.moviment"].sudo()
+        movements = Mov.search([("alumne_id", "=", self.id), ("active", "=", True)])
+        reading_points = sum(movements.filtered(lambda item: item.tipus == "lectura_validada").mapped("punts"))
+        challenge_points = sum(movements.filtered(
+            lambda item: item.tipus in ("linia_repte", "casella_repte", "repte_complet")
+        ).mapped("punts"))
+        adjustment_points = sum(movements.filtered(
+            lambda item: item.tipus in ("ajust_docent", "anullacio")
+        ).mapped("punts"))
+        readings = self.env["joc.lector.lectura"].sudo().search([
+            ("alumne_id", "=", self.id), ("active", "=", True),
+            ("state", "=", "finished"), ("estat_validacio", "=", "acceptada"),
+        ])
+        completed_challenges = self.env["joc.lector.repte.participacio"].sudo().search_count([
+            ("alumne_id", "=", self.id), ("completat", "=", True),
+        ])
+        ranking = self._class_ranking_rows()
+        current = next((row for row in ranking if row["is_current"]), None)
+        higher = [row for row in ranking if current and row["total_points"] > current["total_points"]]
+        next_points = min((row["total_points"] for row in higher), default=None)
+        classe = self.current_classe_id
+        ranking_visible = bool(
+            classe and (classe.ranking_classe_actiu or classe.centre_id.ranking_public)
+        )
+        return {
+            "student_id": self.app_uid,
+            "reader_alias": self.name,
+            "validated_books": len(readings),
+            "validated_pages": sum(readings.mapped("llibre_id.pagines")),
+            "reading_points": reading_points,
+            "challenge_points": challenge_points,
+            "adjustment_points": adjustment_points,
+            "total_points": sum(movements.mapped("punts")),
+            "completed_challenges": completed_challenges,
+            "position": current["position"] if current else 0,
+            "participants": len(ranking),
+            "points_to_next_position": max(0, next_points - current["total_points"]) if next_points is not None else 0,
+            "ranking_visible": ranking_visible,
         }
