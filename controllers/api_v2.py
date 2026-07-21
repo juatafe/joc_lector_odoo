@@ -3140,6 +3140,13 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         raw_token, session = request.env[
             "joc.lector.delegated.student.session"
         ].sudo().create_for_enrollment(profile, professor_token, matricula)
+        passaport = request.env["joc.lector.passaport"].sudo().search([
+            ("alumne_id", "=", session.alumne_id.id),
+        ], limit=1)
+        if not passaport:
+            passaport = request.env["joc.lector.passaport"].sudo().create({
+                "alumne_id": session.alumne_id.id,
+            })
         self._assistance_audit(session, "assistance_started")
         return self._json({
             "ok": True,
@@ -3153,6 +3160,10 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                 "class_id": session.classe_id.id,
                 "class_name": session.classe_id.name,
                 "enrollment_id": session.matricula_id.id,
+                "enrollment_state": session.matricula_id.state,
+                "centre_id": session.centre_id.id,
+                "passport_id": passaport.id,
+                "reader_code": session.alumne_id.codi_alumne,
             },
         }, status=201)
 
