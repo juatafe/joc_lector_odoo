@@ -2245,7 +2245,7 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                 return self._error("invalid_challenge_status", "L'estat del repte no és vàlid.")
             vals["status"] = requested_status
 
-        if tipus == "bingo" and (
+        if scoring_type == "bingo" and (
             caselles_raw
             or self._has_param("bingo_caselles")
             or self._has_param("bingoCaselles")
