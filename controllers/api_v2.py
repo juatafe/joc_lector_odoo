@@ -1814,15 +1814,15 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             "completion_bonus": repte.completion_bonus,
             "calculated_max_points": repte.calculated_max_points,
             "scoring_rule_version": self._text_or_none(repte.scoring_rule_version),
+            "readings_per_category": repte.readings_per_category,
+            "etiquetes": json.loads(repte.collection_categories_json or "[]"),
             "public": repte.public,
             "active": repte.active,
             "status": repte.status,
             "published_at": repte.published_at,
             "finished_at": repte.finished_at,
             "participation_count": len(repte.participacio_ids),
-            "objectiu": len(repte.bingo_casella_ids) if repte.tipus == "bingo" else (
-                len(repte.llibre_ids) or 1
-            ),
+            "objectiu": repte.scoring_objective,
             "bingo_rows": repte.bingo_rows,
             "bingo_columns": repte.bingo_columns,
             "bingo_cell_count": len(repte.bingo_casella_ids),
@@ -2200,10 +2200,40 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         if len(valid_books) != len(llibre_ids):
             return self._error("book_not_found", "Algun llibre del repte no existeix o no està actiu.", status=404)
 
+        categories_raw = self._param_raw("etiquetes") or self._param_raw("categories") or []
+        if isinstance(categories_raw, str):
+            categories_raw = categories_raw.split(",")
+        categories = []
+        category_keys = set()
+        for value in categories_raw if isinstance(categories_raw, list) else []:
+            category = " ".join(str(value).strip().split())
+            key = category.casefold()
+            if category and key not in category_keys:
+                category_keys.add(key)
+                categories.append(category)
+        readings_per_category = self._int_from_item(
+            body, ["readings_per_category", "lectures_per_categoria"], default=1
+        )
+        if scoring_type == "colleccio":
+            if not categories:
+                return self._error("collection_categories_required", "Cal indicar almenys una categoria vàlida.")
+            if readings_per_category not in (1, 2, 3):
+                return self._error(
+                    "invalid_readings_per_category",
+                    "Les lectures necessàries per categoria han d'estar entre 1 i 3.",
+                )
+
+        scoring_objective = (
+            len(categories) * readings_per_category
+            if scoring_type == "colleccio"
+            else max(1, self._int_from_item(body, ["objectiu", "target"], default=1))
+        )
         vals = {
             "tipus": "bingo" if scoring_type == "bingo" else "individual",
             "scoring_type": scoring_type,
-            "scoring_objective": max(1, self._int_from_item(body, ["objectiu", "target"], default=1)),
+            "scoring_objective": scoring_objective,
+            "collection_categories_json": json.dumps(categories, ensure_ascii=False),
+            "readings_per_category": readings_per_category,
             "centre_id": (classe.centre_id.id if classe else profile.centre_id.id) or False,
             "classe_id": classe.id if classe else False,
             "llibre_ids": [(6, 0, valid_books.ids)],

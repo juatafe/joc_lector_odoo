@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 
+import json
 import unicodedata
 
 from odoo import api, fields, models
+from odoo.exceptions import ValidationError
 
 
 class JocLectorRepte(models.Model):
@@ -47,6 +49,8 @@ class JocLectorRepte(models.Model):
         default="llibres", required=True, index=True,
     )
     scoring_objective = fields.Integer(default=1)
+    collection_categories_json = fields.Text(default="[]")
+    readings_per_category = fields.Integer(default=1)
     points_per_item = fields.Integer(readonly=True)
     completion_bonus = fields.Integer(readonly=True)
     calculated_max_points = fields.Integer(readonly=True)
@@ -83,6 +87,20 @@ class JocLectorRepte(models.Model):
     reward_tariff_id = fields.Many2one("joc.lector.reward.tariff", ondelete="restrict", readonly=True)
     reward_tariff_version = fields.Char(readonly=True)
     reward_calculated_at = fields.Datetime(readonly=True)
+
+    @api.constrains("scoring_type", "readings_per_category", "collection_categories_json")
+    def _check_collection_configuration(self):
+        for repte in self.filtered(lambda item: item.scoring_type == "colleccio"):
+            if repte.readings_per_category not in (1, 2, 3):
+                raise ValidationError(
+                    "Les lectures necessàries per categoria han d'estar entre 1 i 3."
+                )
+            try:
+                categories = json.loads(repte.collection_categories_json or "[]")
+            except (TypeError, ValueError):
+                categories = []
+            if not isinstance(categories, list) or not any(str(value).strip() for value in categories):
+                raise ValidationError("Cal indicar almenys una categoria vàlida.")
 
     active = fields.Boolean(default=True)
     actiu = fields.Boolean(string="Actiu", related="active", store=True, readonly=False)
