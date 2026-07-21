@@ -216,7 +216,7 @@ class JocLectorAlumne(models.Model):
             ("active", "=", True),
         ], ["punts:sum"], ["alumne_id"])
         totals = {
-            row["alumne_id"][0]: row.get("punts_sum", 0)
+            row["alumne_id"][0]: row.get("punts_sum", row.get("punts", 0))
             for row in grouped if row.get("alumne_id")
         }
         readings = self.env["joc.lector.lectura"].sudo().read_group([
