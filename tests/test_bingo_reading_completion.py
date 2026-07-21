@@ -58,3 +58,23 @@ class TestBingoReadingCompletion(TransactionCase):
 
         self.repte.apply_accepted_reading(accepted)
         self.assertEqual(len(participation.lectura_ids), 1)
+
+    def test_explicit_pending_link_waits_for_teacher_validation(self):
+        pending = self._reading("pendent")
+        participation = self.env["joc.lector.repte.participacio"].create({
+            "repte_id": self.repte.id,
+            "alumne_id": self.alumne.id,
+            "classe_id": self.classe.id,
+        })
+        pending.write({
+            "repte_participacio_id": participation.id,
+            "repte_casella_id": self.repte.bingo_casella_ids.id,
+        })
+
+        self.assertFalse(participation.bingo_casella_ids)
+        self.assertFalse(participation.completat)
+        self.assertEqual(participation.punts_generats, 0)
+
+        pending.action_validar_per_professor(False, "acceptada")
+        self.assertEqual(participation.bingo_casella_ids, self.repte.bingo_casella_ids)
+        self.assertTrue(participation.completat)

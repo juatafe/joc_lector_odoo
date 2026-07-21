@@ -9,6 +9,8 @@ class JocLectorLectura(models.Model):
     _inherit = ["mail.thread", "mail.activity.mixin"]
     _order = "date_start desc, id desc"
 
+    active = fields.Boolean(default=True, index=True)
+
     alumne_id = fields.Many2one(
         "joc.lector.alumne",
         string="Alumne",
@@ -113,6 +115,20 @@ class JocLectorLectura(models.Model):
         "joc.lector.professor",
         string="Professor validador",
         ondelete="set null",
+    )
+
+    repte_participacio_id = fields.Many2one(
+        "joc.lector.repte.participacio", string="Participació vinculada",
+        ondelete="set null", index=True, copy=False,
+    )
+    repte_casella_id = fields.Many2one(
+        "joc.lector.repte.casella", string="Casella vinculada",
+        ondelete="set null", index=True, copy=False,
+    )
+    created_by_teacher = fields.Boolean(default=False, copy=False, readonly=True)
+    assisted_by_teacher_id = fields.Many2one(
+        "joc.lector.professor", string="Assistida per docent",
+        ondelete="set null", copy=False, readonly=True,
     )
 
     data_validacio = fields.Datetime(string="Data validació")

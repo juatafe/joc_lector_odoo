@@ -1705,7 +1705,10 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             "book_id": lectura.llibre_id.id,
             "validation_status": lectura.estat_validacio,
             "reading_status": lectura.state,
+            "language": self._text_or_none(lectura.llibre_id.idioma),
             "compatible": compatible,
+            "linked_cell_id": lectura.repte_casella_id.id or None,
+            "linked_elsewhere": bool(lectura.repte_casella_id),
             "validation_date": lectura.data_validacio,
         }
 
@@ -1717,11 +1720,16 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         if alumne:
             readings = request.env["joc.lector.lectura"].sudo().search([
                 ("alumne_id", "=", alumne.id),
+                ("active", "=", True),
+                ("estat_validacio", "!=", "no_acceptada"),
             ], order="id desc")
-        compatible = readings.filtered(lambda lectura: casella.matches_lectura(lectura))
-        linked = compatible.filtered(
-            lambda lectura: lectura in participacio.lectura_ids
-        )[:1] if participacio else False
+        available = readings.filtered(
+            lambda lectura: not lectura.repte_casella_id or lectura.repte_casella_id == casella
+        )
+        compatible = available.filtered(lambda lectura: casella.matches_lectura(lectura))
+        linked = readings.filtered(
+            lambda lectura: lectura.repte_casella_id == casella
+        )[:1]
         candidate = linked or compatible[:1]
         validation = candidate.estat_validacio if candidate else False
         if completed:
@@ -2440,6 +2448,76 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             "ok": True,
             "count": len(reptes),
             "reptes": [self._serialize_repte(repte, alumne=alumne) for repte in reptes],
+        })
+
+    @http.route(
+        "/joc_lector/api/alumne/repte/casella/vincular",
+        type="http", auth="public", methods=["POST"], csrf=False, cors="*",
+    )
+    def alumne_repte_casella_vincular(self, **kwargs):
+        alumne, error = self._student_or_401()
+        if error:
+            return error
+        delegated = getattr(self, "_active_delegated_session", False)
+        if delegated and delegated.mode != "student_assistance":
+            return self._error("assistance_required", "La sessió no permet fer canvis.", status=403)
+        try:
+            repte_id = int(self._param("repte_id") or 0)
+            casella_id = int(self._param("casella_id") or 0)
+            lectura_id = int(self._param("lectura_id") or 0)
+        except (TypeError, ValueError):
+            return self._error("invalid_params", "Els identificadors no són vàlids.")
+
+        repte = request.env["joc.lector.repte"].sudo().search([
+            ("id", "=", repte_id), ("active", "=", True), ("status", "=", "published"),
+        ], limit=1)
+        casella = request.env["joc.lector.repte.casella"].sudo().search([
+            ("id", "=", casella_id), ("repte_id", "=", repte.id),
+        ], limit=1) if repte else False
+        lectura = request.env["joc.lector.lectura"].sudo().search([
+            ("id", "=", lectura_id), ("alumne_id", "=", alumne.id),
+            ("active", "=", True), ("estat_validacio", "!=", "no_acceptada"),
+        ], limit=1)
+        if not repte or not casella or not lectura:
+            return self._error("link_target_not_found", "No s'ha trobat la lectura o la casella.", status=404)
+        if not casella.matches_lectura(lectura):
+            return self._error("incompatible_reading", "La lectura no complix els criteris de la casella.", status=409)
+        if lectura.repte_casella_id and lectura.repte_casella_id != casella:
+            return self._error("reading_already_linked", "La lectura ja està vinculada a una altra casella.", status=409)
+
+        Participacio = request.env["joc.lector.repte.participacio"].sudo()
+        participacio = Participacio.search([
+            ("repte_id", "=", repte.id), ("alumne_id", "=", alumne.id),
+        ], limit=1)
+        if not participacio:
+            participacio = Participacio.create({
+                "repte_id": repte.id,
+                "alumne_id": alumne.id,
+                "classe_id": lectura.classe_id.id or False,
+                "centre_id": lectura.centre_id.id or False,
+            })
+        vals = {
+            "repte_participacio_id": participacio.id,
+            "repte_casella_id": casella.id,
+        }
+        if delegated:
+            vals.update({
+                "created_by_teacher": lectura.create_date == lectura.write_date,
+                "assisted_by_teacher_id": delegated.professor_id.id,
+            })
+        lectura.with_context(skip_lectura_rewards=True).write(vals)
+        if lectura.estat_validacio == "acceptada":
+            participacio._apply_bingo_lectura(lectura)
+        if delegated:
+            self._assistance_audit(
+                delegated, "reading_linked_to_challenge_cell",
+                target_model="joc.lector.lectura", target_record_id=lectura.id,
+                summary_after="repte:%s/casella:%s" % (repte.id, casella.id),
+            )
+        return self._json({
+            "ok": True,
+            "pending_validation": lectura.estat_validacio != "acceptada",
+            "repte": self._serialize_repte(repte, alumne=alumne),
         })
 
     def _professor_repte_or_error(self, profile, repte_id):

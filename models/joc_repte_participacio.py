@@ -97,10 +97,20 @@ class JocLectorRepteParticipacio(models.Model):
             return False
 
         pending = (self.repte_id.bingo_casella_ids - self.bingo_casella_ids).sorted(key=lambda c: (c.sequence, c.id))
-        casella = next((cell for cell in pending if cell.matches_lectura(lectura)), False)
+        explicit = lectura.repte_casella_id
+        casella = (
+            explicit
+            if explicit in pending and explicit.repte_id == self.repte_id and explicit.matches_lectura(lectura)
+            else next((cell for cell in pending if cell.matches_lectura(lectura)), False)
+        )
         if not casella:
             return False
 
+        if not lectura.repte_participacio_id:
+            lectura.with_context(skip_lectura_rewards=True).write({
+                "repte_participacio_id": self.id,
+                "repte_casella_id": casella.id,
+            })
         self.write({
             "lectura_ids": [(4, lectura.id)],
             "bingo_casella_ids": [(4, casella.id)],
