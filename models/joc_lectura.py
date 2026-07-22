@@ -223,7 +223,7 @@ class JocLectorLectura(models.Model):
             "SELECT id FROM joc_lector_lectura WHERE id IN %s FOR UPDATE",
             [tuple(self.ids)],
         )
-        self.invalidate_cache([
+        self.invalidate_recordset([
             "anonymous_statistics_counted",
             "anonymous_statistics_period",
             "estat_validacio",

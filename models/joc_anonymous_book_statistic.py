@@ -39,12 +39,12 @@ class JocLectorAnonymousBookStatistic(models.Model):
 
     _sql_constraints = [
         (
-            "anonymous_book_period_unique",
+            "book_period_uniq",
             "unique(bibliographic_key, period)",
             "Ja existix un recompte per a este llibre i període.",
         ),
         (
-            "anonymous_book_count_nonnegative",
+            "book_count_nonnegative",
             "CHECK(validated_reading_count >= 0)",
             "El recompte anònim no pot ser negatiu.",
         ),
@@ -113,7 +113,7 @@ class JocLectorAnonymousBookStatistic(models.Model):
                 "AND validated_reading_count = 0" % table,
                 [values["bibliographic_key"], values["period"]],
             )
-        self.invalidate_cache()
+        self.invalidate_model()
         return True
 
     @api.model
@@ -185,7 +185,7 @@ class JocLectorBookStatisticSnapshotPeriod(models.Model):
     period = fields.Char(required=True, readonly=True)
 
     _sql_constraints = [
-        ("book_statistic_snapshot_period_unique", "unique(period)", "El període ja està tancat."),
+        ("snapshot_period_uniq", "unique(period)", "El període ja està tancat."),
     ]
 
 
@@ -206,12 +206,12 @@ class JocLectorBookStatisticSnapshot(models.Model):
 
     _sql_constraints = [
         (
-            "book_statistic_snapshot_unique",
+            "snapshot_book_period_uniq",
             "unique(bibliographic_key, period)",
             "La fila bibliogràfica del període ja està publicada.",
         ),
         (
-            "book_statistic_snapshot_threshold",
+            "snapshot_threshold",
             "CHECK(validated_reading_count >= 10)",
             "Una instantània consultable ha de superar el llindar de 10.",
         ),

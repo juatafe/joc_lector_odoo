@@ -264,7 +264,7 @@ class TestPrivacyGuards(TransactionCase):
 
     def test_current_open_period_is_never_returned(self):
         Statistic = self.env["joc.lector.anonymous.book.statistic"]
-        current_period = fields.Date.context_today(self).strftime("%Y-%m")
+        current_period = fields.Date.context_today(self.env.user).strftime("%Y-%m")
         for _index in range(10):
             Statistic.increment_for_book(self.book, current_period)
         self.assertEqual(Statistic.get_closed_period_snapshots(), [])

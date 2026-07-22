@@ -73,4 +73,6 @@ class TestBookStatisticsHttp(HttpCase):
         self.assertEqual(row["period"], self.closed_period)
         self.assertNotIn("bibliographic_key", row)
         self.assertFalse(any(key == "id" or key.endswith("_id") for key in row))
-        self.assertFalse(any("date" in key or "updated" in key for key in row))
+        self.assertFalse(
+            {"create_date", "write_date", "updated_at", "last_updated"}.intersection(row)
+        )
