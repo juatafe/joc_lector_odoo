@@ -70,6 +70,15 @@ class JocLectorCentre(models.Model):
     admin_login_blocked_until = fields.Datetime(string="Login bloquejat fins")
     ranking_public = fields.Boolean(string="Rànquing públic", default=False)
     web_publica_activa = fields.Boolean(string="Web pública activa", default=False)
+    anonymous_book_statistics_enabled = fields.Boolean(
+        string="Contribuir a estadístiques anònimes de llibres",
+        default=False,
+        help=(
+            "Permet que les lectures validades contribuïsquen a recomptes globals de llibres. "
+            "No s’envien pseudònims, ressenyes, classes, centres ni professorat. Desactivar "
+            "esta opció no impedix utilitzar Joc Lector."
+        ),
+    )
     notify_teacher_access_request_email = fields.Boolean(
         string="Notificar per correu sol·licituds d'accés docent",
         default=True,

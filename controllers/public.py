@@ -7,6 +7,8 @@ from odoo import http
 from odoo.exceptions import ValidationError
 from odoo.http import Response, request
 
+from ..services.privacy import serialize_public_review
+
 
 class JocLectorPublicController(http.Controller):
     def _json(self, payload, status=200):
@@ -53,12 +55,61 @@ class JocLectorPublicController(http.Controller):
             ("active", "=", True),
             ("publicable", "=", True),
             ("aprovada", "=", True),
+            ("publication_state", "=", "published"),
         ]
 
     def _get_books_domain(self):
         return [
             ("active", "=", True),
         ]
+
+    @http.route(
+        ["/joc_lector/api/public/reviews"],
+        type="http",
+        auth="public",
+        methods=["GET"],
+        csrf=False,
+        cors="*",
+    )
+    def public_reviews_api(self, **kwargs):
+        reviews = request.env["joc.lector.ressenya"].sudo().search(
+            self._get_public_reviews_domain(),
+            order="id desc",
+            limit=100,
+        )
+        return self._json({
+            "ok": True,
+            "reviews": [serialize_public_review(review) for review in reviews],
+        })
+
+    @http.route(
+        ["/joc_lector/api/public/anonymous-book-statistics"],
+        type="http",
+        auth="user",
+        methods=["GET"],
+        csrf=False,
+    )
+    def anonymous_book_statistics_api(self, **kwargs):
+        if not request.env.user.has_group(
+            "joc_lector.group_joc_lector_global_statistics_reader"
+        ):
+            return self._error(
+                "statistics_access_denied",
+                "No tens el rol específic de consulta d’estadístiques globals.",
+                status=403,
+            )
+        if request.params:
+            return self._error(
+                "statistics_filters_forbidden",
+                "La consulta és fixa i no admet filtres ni granularitats alternatives.",
+                status=400,
+            )
+        rows = request.env[
+            "joc.lector.anonymous.book.statistic"
+        ].sudo().get_closed_period_snapshots()
+        response = self._json({"ok": True, "statistics": rows})
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     def _render_public_not_found(self, title, message):
         return request.render("joc_lector.public_not_found", {

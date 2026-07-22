@@ -395,11 +395,6 @@
                             <a t-att-href="'/lectures/ressenya/%s' % ressenya.slug" class="jl-card" style="padding: 18px; text-decoration: none;">
                                 <div class="jl-row-title" t-esc="ressenya.llibre_id.name"/>
                                 <div class="jl-row-subtitle" t-esc="ressenya.text"/>
-                                <div style="margin-top: 12px;">
-                                    <span class="jl-pill gold">
-                                        <t t-esc="ressenya.valoracio"/> / 5
-                                    </span>
-                                </div>
                             </a>
                         </t>
                     </t>
@@ -601,14 +596,6 @@
                             <a t-att-href="'/lectures/ressenya/%s' % ressenya.slug" class="jl-card" style="padding: 18px; text-decoration: none;">
                                 <div class="jl-row-title" t-esc="ressenya.llibre_id.name"/>
                                 <div class="jl-row-subtitle" t-esc="ressenya.text"/>
-                                <div style="margin-top: 12px;">
-                                    <span class="jl-pill gold">
-                                        <t t-esc="ressenya.valoracio"/> / 5
-                                    </span>
-                                    <span t-if="ressenya.curs_academic" class="jl-pill">
-                                        Curs <t t-esc="ressenya.curs_academic"/>
-                                    </span>
-                                </div>
                             </a>
                         </t>
                     </t>
@@ -639,15 +626,6 @@
                     <a t-att-href="'/lectures/llibre/%s' % llibre.slug" style="text-decoration: none;" t-esc="llibre.name"/>
                 </h1>
                 <p class="jl-copy" style="margin-top: 0;" t-esc="llibre.autor or 'Autor no indicat'"/>
-
-                <div class="jl-actions" style="margin-top: 10px;">
-                    <span class="jl-pill gold">
-                        <t t-esc="ressenya.valoracio"/> / 5
-                    </span>
-                    <span t-if="ressenya.curs_academic" class="jl-pill">
-                        Curs <t t-esc="ressenya.curs_academic"/>
-                    </span>
-                </div>
 
                 <p class="jl-copy" style="font-size: 20px;" t-esc="ressenya.text"/>
 
@@ -694,29 +672,35 @@
 
             <article class="jl-card jl-panel">
                 <div>
-                    <span class="jl-status">Última actualització: 02/07/2026</span>
+                    <span class="jl-status">Versió i data d'efectes: pendents d'aprovació</span>
                     <h2>Política de privacitat del Joc Lector</h2>
 
                     <h3 class="h5 mt-4">1. Responsable del tractament</h3>
                     <p>
-                        Joc Lector es una aplicacio desenvolupada per Juan Bautista Talens i Felis,
-                        professor de sistemes i aplicacions informatiques i professor associat al Master
-                        de Professorat de la Universitat Politecnica de Valencia, amb finalitats educatives,
-                        docents i d'investigacio.
+                        Joc Lector és una iniciativa educativa independent desenvolupada per Juan Bautista
+                        Talens Felis. No és una aplicació oficial, patrocinada o avalada per la Generalitat
+                        Valenciana ni per la Universitat Politècnica de València.
                     </p>
                     <p>
-                        L'aplicació està allotjada en una infraestructura pròpia gestionada pel desenvolupador
-                        del projecte i utilitza un sistema segur de gestió de dades.
+                        El centre educatiu o l'Administració que determine les finalitats ha d'identificar-se
+                        com a responsable en la configuració. Contacte tècnic: juatafe@upv.es.
                     </p>
                     <p>
-                        Excepte que es publique una formalitzacio expressa, esta aplicacio no s'ha de considerar
-                        un projecte oficial de la Universitat Politecnica de Valencia.
+                        La investigació formal està desactivada. Les dades educatives individuals o
+                        pseudonimitzades no s'utilitzen per estudiar hàbits lectors.
                     </p>
 
                     <h3 class="h5 mt-4">2. Finalitat</h3>
                     <p>
                         Les dades es tracten per gestionar l'accés al projecte, el seguiment de lectures,
                         la validacio docent i les funcionalitats pedagògiques associades al passaport lector.
+                    </p>
+                    <p>
+                        Joc Lector pot generar recomptes globals dels llibres validats als centres que activen
+                        esta opció. El procés partix de dades educatives pseudonimitzades, però la consulta
+                        estadística només mostra bibliografia i recomptes de mesos tancats. No inclou alumnat,
+                        pseudònims, codis, ressenyes, classes, centres, professorat, IP ni identificadors interns.
+                        Els recomptes inferiors al llindar mínim de 10 no es mostren.
                     </p>
 
                     <h3 class="h5 mt-4">3. Dades tractades</h3>
@@ -740,8 +724,9 @@
 
                     <h3 class="h5 mt-4">6. Publicacio de continguts</h3>
                     <p>
-                        Les ressenyes que es mostren en la web publica es publiquen de manera anonimitzada,
-                        sense exposar dades identificatives directes de l'alumnat.
+                        Les ressenyes són privades per defecte. Només es publiquen després d'una validació
+                        docent expressa. En públic no es mostra pseudònim, centre, classe, codis, dates precises,
+                        punts, evidències ni identificadors interns.
                     </p>
 
                     <h3 class="h5 mt-4">7. Drets de les persones usuaries</h3>
@@ -749,11 +734,16 @@
                         Pots exercir els drets d'accés, rectificacio, supressio, oposicio, limitacio i portabilitat
                         a traves del centre educatiu o dels canals oficials habilitats.
                     </p>
+                    <p>
+                        Mentre existix la lectura educativa, conserva un marcador tècnic per evitar duplicats i
+                        corregir el recompte si s'anul·la. La instantània consultable no mostra este marcador ni
+                        permet extraure individualment una contribució.
+                    </p>
 
                     <h3 class="h5 mt-4">8. Contacte</h3>
                     <p>
                         Per a consultes de privacitat o incidencies, contacta amb el teu centre o amb
-                        <a href="mailto:joc-lector@provestalens.es">joc-lector@provestalens.es</a>.
+                        <a href="mailto:juatafe@upv.es?subject=Joc%20Lector%20-%20privacitat%2C%20retirada%20o%20eliminaci%C3%B3%20de%20dades">juatafe@upv.es</a>.
                     </p>
                     <div class="jl-actions">
                         <a class="jl-button secondary" href="/lectures">Tornar a Joc Lector</a>
@@ -939,14 +929,6 @@
                     </a>
                 </h4>
                 <p class="text-muted mb-2" t-esc="ressenya.llibre_id.autor or ''"/>
-                <div class="mb-2">
-                    <span class="badge bg-success">
-                        <t t-esc="ressenya.valoracio"/> / 5
-                    </span>
-                    <span t-if="ressenya.curs_academic" class="badge bg-secondary">
-                        Curs <t t-esc="ressenya.curs_academic"/>
-                    </span>
-                </div>
                 <p t-esc="ressenya.text"/>
                 <p class="text-muted small mb-0">
                     Ressenya anonimitzada.

@@ -6,17 +6,14 @@ from odoo import http
 from odoo.exceptions import ValidationError
 from odoo.http import request, Response
 
+from ..services.privacy import get_privacy_config, serialize_public_review
+
 
 JOC_LECTOR_EMAIL_FROM = "Joc Lector <joc-lector@provestalens.es>"
 
 
 class JocLectorApiController(http.Controller):
-    """API pública provisional per a l'app del Joc Lector.
-
-    Nota:
-    - En esta primera fase usem app_uid com a identificador provisional.
-    - En una fase posterior afegirem tokens d'autenticació.
-    """
+    """API de compatibilitat; les operacions personals exigixen token."""
 
     def _json_response(self, data, status=200):
         body = json.dumps(data, ensure_ascii=False, default=str)
@@ -58,6 +55,15 @@ class JocLectorApiController(http.Controller):
     def _param(self, name, default=None):
         payload = self._payload()
         return request.params.get(name) or payload.get(name) or default
+
+    def _legacy_endpoint_disabled(self):
+        if get_privacy_config(request.env)["legacy_api_enabled"]:
+            return None
+        return self._error(
+            "Este flux antic està desactivat. Actualitza l'aplicació.",
+            status=410,
+            code="legacy_api_disabled",
+        )
 
     def _find_alumne_by_app_uid(self):
         app_uid = self._param("app_uid")
@@ -162,19 +168,7 @@ class JocLectorApiController(http.Controller):
         }
 
     def _serialize_ressenya(self, ressenya):
-        return {
-            "id": ressenya.id,
-            "alumne_id": ressenya.alumne_id.id,
-            "llibre": self._serialize_llibre(ressenya.llibre_id),
-            "lectura_id": ressenya.lectura_id.id if ressenya.lectura_id else None,
-            "classe": self._serialize_classe(ressenya.classe_id),
-            "curs_academic": ressenya.curs_academic,
-            "text": ressenya.text,
-            "valoracio": ressenya.valoracio,
-            "publicable": ressenya.publicable,
-            "aprovada": ressenya.aprovada,
-            "slug": ressenya.slug,
-        }
+        return serialize_public_review(ressenya)
 
     @http.route(
         "/api/joc/ping",
@@ -510,8 +504,6 @@ class JocLectorApiController(http.Controller):
         if valoracio < 1 or valoracio > 5:
             return self._error("La valoració ha d'estar entre 1 i 5.", status=400, code="invalid_rating")
 
-        publicable = self._get_bool_param("publicable", False)
-
         vals = {
             "alumne_id": alumne.id,
             "llibre_id": llibre.id,
@@ -519,8 +511,9 @@ class JocLectorApiController(http.Controller):
             "classe_id": lectura.classe_id.id if lectura and lectura.classe_id else alumne.current_classe_id.id if alumne.current_classe_id else False,
             "text": str(text).strip(),
             "valoracio": valoracio,
-            "publicable": publicable,
+            "publicable": False,
             "aprovada": False,
+            "publication_state": "private",
         }
 
         ressenya = request.env["joc.lector.ressenya"].sudo().create(vals)
@@ -626,12 +619,7 @@ class JocLectorApiController(http.Controller):
         return alumne, token, None
 
     def _find_alumne_by_app_uid(self):
-        """Busca l'alumne.
-
-        Prioritat:
-        1. Authorization: Bearer <token>
-        2. app_uid com a mecanisme provisional de transició
-        """
+        """Busca l'alumne exclusivament amb Authorization Bearer."""
         alumne, token, error = self._find_alumne_by_token()
         if error:
             return None, error
@@ -639,27 +627,11 @@ class JocLectorApiController(http.Controller):
         if alumne:
             return alumne, None
 
-        app_uid = self._param("app_uid")
-        if not app_uid:
-            return None, self._error(
-                "Falta autenticació. Usa Authorization: Bearer <token> o app_uid provisional.",
-                status=401,
-                code="missing_auth",
-            )
-
-        alumne = request.env["joc.lector.alumne"].sudo().search([
-            ("app_uid", "=", app_uid),
-            ("active", "=", True),
-        ], limit=1)
-
-        if not alumne:
-            return None, self._error(
-                "No s'ha trobat cap alumne amb eixe app_uid.",
-                status=404,
-                code="student_not_found",
-            )
-
-        return alumne, None
+        return None, self._error(
+            "Falta Authorization: Bearer <token>.",
+            status=401,
+            code="missing_auth",
+        )
 
     def _serialize_classe(self, classe, include_access_code=False):
         if not classe:
@@ -712,6 +684,9 @@ class JocLectorApiController(http.Controller):
         cors="*",
     )
     def auth_login(self, **kwargs):
+        disabled = self._legacy_endpoint_disabled()
+        if disabled:
+            return disabled
         app_uid = self._param("app_uid")
         if not app_uid:
             return self._error(
@@ -786,6 +761,9 @@ class JocLectorApiController(http.Controller):
         cors="*",
     )
     def alumne_crear(self, **kwargs):
+        disabled = self._legacy_endpoint_disabled()
+        if disabled:
+            return disabled
         name = self._param("name")
         access_code = self._param("access_code")
         device_name = self._param("device_name", "Dispositiu")
@@ -912,6 +890,9 @@ class JocLectorApiController(http.Controller):
         cors="*",
     )
     def recuperacio_solicitar(self, **kwargs):
+        disabled = self._legacy_endpoint_disabled()
+        if disabled:
+            return disabled
         name = self._param("name")
         access_code = self._param("access_code")
         email = self._param("email")
@@ -1020,6 +1001,9 @@ class JocLectorApiController(http.Controller):
         cors="*",
     )
     def recuperacio_validar(self, **kwargs):
+        disabled = self._legacy_endpoint_disabled()
+        if disabled:
+            return disabled
         recovery_id = self._get_int_param("recovery_id")
         code = self._param("code")
         device_name = self._param("device_name", "Dispositiu recuperat")

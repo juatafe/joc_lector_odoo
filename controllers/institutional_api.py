@@ -8,6 +8,8 @@ from odoo import fields, http
 from odoo.exceptions import ValidationError
 from odoo.http import Response, request
 
+from ..services.privacy import get_privacy_config
+
 
 MANUAL_REGISTRATION_MESSAGE = "Este centre no es pot donar d’alta automàticament. Escriu a joc-lector@provestalens.es per a sol·licitar l’alta manual."
 JOC_LECTOR_EMAIL_FROM = "Joc Lector <joc-lector@provestalens.es>"
@@ -15,8 +17,6 @@ _logger = logging.getLogger(__name__)
 
 
 class JocLectorInstitutionalApiController(http.Controller):
-    PRIVACY_VERSION = "2026-07-21"
-    PRIVACY_EFFECTIVE_DATE = "2026-07-21"
     def _json(self, payload, status=200):
         response = Response(
             json.dumps(payload, ensure_ascii=False, default=str),
@@ -45,19 +45,31 @@ class JocLectorInstitutionalApiController(http.Controller):
         type="http", auth="public", methods=["GET"], csrf=False, cors="*",
     )
     def legal_privacy(self, **kwargs):
+        config = get_privacy_config(request.env)
         return self._json({
             "ok": True,
-            "version": self.PRIVACY_VERSION,
-            "effective_date": self.PRIVACY_EFFECTIVE_DATE,
-            "updated_at": self.PRIVACY_EFFECTIVE_DATE,
+            "version": config["privacy_policy_version"],
+            "effective_date": config["privacy_policy_effective_date"],
+            "updated_at": config["privacy_policy_effective_date"],
             "language": "ca-ES-valencia",
             "controller": {
-                "role": "El centre educatiu que activa i utilitza Joc Lector",
+                "name": config["controller_name"],
+                "contact": config["controller_contact"],
+                "address": config["controller_address"],
+                "dpd_contact": config["dpd_contact"],
+                "status": "pendent de completar pel responsable" if not config["controller_name"] else "configurat",
             },
             "processor": {
-                "name": "Joc Lector",
-                "technical_provider": "Juan Bautista Talens Felis",
-                "contact_email": "joc-lector@provestalens.es",
+                "technical_provider": config["technical_provider_name"],
+                "contact_email": config["technical_contact"],
+            },
+            "features": {
+                "research_approved": config["research_approved"],
+                "research_enabled": config["research_enabled"],
+                "evidence_upload_enabled": config["evidence_upload_enabled"],
+                "anonymous_book_statistics_enabled": config[
+                    "anonymous_book_statistics_enabled"
+                ],
             },
             "content": {
                 "student_data": "Dades lectores pseudonimitzades, sense identificadors directes.",
@@ -65,12 +77,15 @@ class JocLectorInstitutionalApiController(http.Controller):
                 "purposes": [
                     "passaport lector", "revisió de lectures", "punts i progrés",
                     "reptes educatius", "acompanyament docent", "seguretat del servici",
+                    "recomptes globals anònims de llibres validats",
                 ],
                 "commercial_use": False,
             },
             "contacts": {
-                "technical": "joc-lector@provestalens.es",
-                "rights": "El centre educatiu responsable",
+                "technical": config["technical_contact"],
+                "rights": config["controller_contact"] or "El centre educatiu responsable",
+                "dpd": config["dpd_contact"],
+                "email_subject": "Joc Lector - privacitat, retirada o eliminació de dades",
                 "supervisory_authority": "Agència Espanyola de Protecció de Dades",
             },
         })
@@ -206,6 +221,7 @@ class JocLectorInstitutionalApiController(http.Controller):
             "ranking_public_actiu": centre.ranking_public,
             "ranquingPublicActiu": centre.ranking_public,
             "web_publica_activa": centre.web_publica_activa,
+            "anonymous_book_statistics_enabled": centre.anonymous_book_statistics_enabled,
             "notify_teacher_access_request_email": centre.notify_teacher_access_request_email,
             "notifyTeacherAccessRequestEmail": centre.notify_teacher_access_request_email,
             "estat": centre.estat,
@@ -287,6 +303,7 @@ class JocLectorInstitutionalApiController(http.Controller):
                 "ranking_public_actiu": centre.ranking_public,
                 "ranquingPublicActiu": centre.ranking_public,
                 "web_publica_activa": centre.web_publica_activa,
+                "anonymous_book_statistics_enabled": centre.anonymous_book_statistics_enabled,
                 "notify_teacher_access_request_email": centre.notify_teacher_access_request_email,
                 "notifyTeacherAccessRequestEmail": centre.notify_teacher_access_request_email,
             },
@@ -724,6 +741,11 @@ class JocLectorInstitutionalApiController(http.Controller):
             vals["ranking_public"] = self._as_bool(self._param_raw("ranquingPublicActiu"), centre.ranking_public)
         if self._has_param("web_publica_activa"):
             vals["web_publica_activa"] = self._as_bool(self._param_raw("web_publica_activa"), centre.web_publica_activa)
+        if self._has_param("anonymous_book_statistics_enabled"):
+            vals["anonymous_book_statistics_enabled"] = self._as_bool(
+                self._param_raw("anonymous_book_statistics_enabled"),
+                centre.anonymous_book_statistics_enabled,
+            )
         if self._has_param("notify_teacher_access_request_email"):
             vals["notify_teacher_access_request_email"] = self._as_bool(self._param_raw("notify_teacher_access_request_email"), centre.notify_teacher_access_request_email)
         if self._has_param("notifyTeacherAccessRequestEmail"):
@@ -741,6 +763,7 @@ class JocLectorInstitutionalApiController(http.Controller):
                 "ranking_public_actiu": centre.ranking_public,
                 "ranquingPublicActiu": centre.ranking_public,
                 "web_publica_activa": centre.web_publica_activa,
+                "anonymous_book_statistics_enabled": centre.anonymous_book_statistics_enabled,
                 "notify_teacher_access_request_email": centre.notify_teacher_access_request_email,
                 "notifyTeacherAccessRequestEmail": centre.notify_teacher_access_request_email,
             },
@@ -1107,6 +1130,14 @@ class JocLectorInstitutionalApiController(http.Controller):
                 professor.write({"active": True, "rol": rol})
             else:
                 professor.write({"active": False})
+                request.env["joc.lector.professor.auth.token"].sudo().search([
+                    ("professor_id", "=", professor.id),
+                    ("active", "=", True),
+                ]).write({"active": False})
+                request.env["joc.lector.delegated.student.session"].sudo().search([
+                    ("professor_id", "=", professor.id),
+                    ("active", "=", True),
+                ]).write({"active": False, "date_closed": fields.Datetime.now()})
             return self._json({
                 "ok": True,
                 "professor": self._serialize_professor(professor),
@@ -1127,6 +1158,81 @@ class JocLectorInstitutionalApiController(http.Controller):
             "pendents": snapshot["solicituds_pendents"],
             "invitacions_pendents": snapshot["invitacions_pendents"],
         })
+
+    @http.route(
+        "/joc_lector/api/centre/admin/ressenya/retirar",
+        type="http", auth="public", methods=["POST"], csrf=False, cors="*",
+    )
+    def centre_admin_review_withdraw(self, **kwargs):
+        centre, error = self._authenticate_admin()
+        if error:
+            return error
+        try:
+            review_id = int(self._param("review_id") or self._param("ressenya_id") or 0)
+        except (TypeError, ValueError):
+            review_id = 0
+        review = request.env["joc.lector.ressenya"].sudo().search([
+            ("id", "=", review_id),
+            ("classe_id.centre_id", "=", centre.id),
+        ], limit=1)
+        if not review:
+            return self._error("review_not_found", "No s'ha trobat la ressenya del centre.", status=404)
+        review.action_withdraw_by_centre(centre)
+        return self._json({"ok": True, "publication_state": "withdrawn"})
+
+    @http.route(
+        "/joc_lector/api/centre/admin/baixa",
+        type="http", auth="public", methods=["POST"], csrf=False, cors="*",
+    )
+    def centre_admin_deactivate(self, **kwargs):
+        centre, error = self._authenticate_admin()
+        if error:
+            return error
+        if not self._as_bool(self._param_raw("confirm_deactivation", False), False):
+            return self._error(
+                "confirmation_required",
+                "Cal confirmar expressament la baixa del centre.",
+                status=409,
+            )
+
+        classes = request.env["joc.lector.classe"].sudo().search([
+            ("centre_id", "=", centre.id),
+            ("active", "=", True),
+        ])
+        enrolments = request.env["joc.lector.matricula"].sudo().search([
+            ("classe_id", "in", classes.ids),
+            ("state", "=", "active"),
+        ])
+        students = enrolments.mapped("alumne_id")
+        reviews = request.env["joc.lector.ressenya"].sudo().search([
+            ("classe_id.centre_id", "=", centre.id),
+            ("publicable", "=", True),
+        ])
+        if reviews:
+            reviews.action_unpublish(state="withdrawn")
+        enrolments.write({
+            "state": "closed",
+            "date_end": fields.Date.context_today(request.env.user),
+        })
+        classes.write({"active": False})
+        request.env["joc.lector.auth.token"].sudo().search([
+            ("alumne_id", "in", students.ids),
+            ("active", "=", True),
+        ]).write({"active": False})
+        professors = request.env["joc.lector.professor"].sudo().search([
+            ("centre_id", "=", centre.id),
+        ])
+        professors.write({"active": False})
+        request.env["joc.lector.professor.auth.token"].sudo().search([
+            ("professor_id", "in", professors.ids),
+            ("active", "=", True),
+        ]).write({"active": False})
+        request.env["joc.lector.centre.admin.token"].sudo().search([
+            ("centre_id", "=", centre.id),
+            ("active", "=", True),
+        ]).write({"active": False})
+        centre.write({"active": False})
+        return self._json({"ok": True, "centre_active": False})
 
     def _find_solicitud_for_action(self, action):
         Solicitud = request.env["joc.lector.professor.solicitud"].sudo()

@@ -27,3 +27,4 @@ from . import joc_professor_centre
 from . import joc_recovery_code
 from . import res_users
 from . import joc_book_import_wizard
+from . import joc_anonymous_book_statistic

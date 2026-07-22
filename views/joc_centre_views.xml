@@ -47,6 +47,10 @@
                             <field name="admin_login_blocked_until" readonly="1"/>
                             <field name="ranking_public"/>
                             <field name="web_publica_activa"/>
+                            <field name="anonymous_book_statistics_enabled" groups="joc_lector.group_joc_lector_admin,joc_lector.group_joc_lector_admin_centre"/>
+                            <div class="text-muted" groups="joc_lector.group_joc_lector_admin,joc_lector.group_joc_lector_admin_centre">
+                                Permet que les lectures validades contribuïsquen a recomptes globals de llibres. No s’envien pseudònims, ressenyes, classes, centres ni professorat. Desactivar esta opció no impedix utilitzar Joc Lector.
+                            </div>
                             <field name="notify_teacher_access_request_email" groups="joc_lector.group_joc_lector_admin,joc_lector.group_joc_lector_admin_centre"/>
                         </group>
                     </group>

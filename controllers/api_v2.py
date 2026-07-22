@@ -11,6 +11,7 @@ from odoo.exceptions import ValidationError
 from odoo.http import Response, request
 
 from ..services.book_lookup_service import lookup_books
+from ..services.privacy import get_privacy_config
 
 
 JOC_LECTOR_EMAIL_FROM = "Joc Lector <joc-lector@provestalens.es>"
@@ -307,11 +308,13 @@ class JocLectorApiV2Controller(http.Controller):
 
     def _student_from_auth(self):
         self._active_delegated_session = False
+        self._active_student_token = False
         auth = (request.httprequest.headers.get("Authorization") or "").strip()
         if auth.lower().startswith("bearer "):
             raw_token = auth.split(" ", 1)[1].strip()
-            alumne, _token = request.env["joc.lector.auth.token"].sudo().authenticate_raw_token(raw_token)
+            alumne, token = request.env["joc.lector.auth.token"].sudo().authenticate_raw_token(raw_token)
             if alumne:
+                self._active_student_token = token
                 return alumne
             delegated = request.env[
                 "joc.lector.delegated.student.session"
@@ -320,25 +323,23 @@ class JocLectorApiV2Controller(http.Controller):
                 self._active_delegated_session = delegated
                 return delegated.alumne_id
 
-        app_uid = self._param("app_uid")
-        if not app_uid:
-            codi_alumne = (self._param("codi_alumne") or self._param("student_code") or "").strip().upper()
-            if not codi_alumne:
-                return False
-            return request.env["joc.lector.alumne"].sudo().search([
-                ("codi_alumne", "=", codi_alumne),
-                ("active", "=", True),
-            ], limit=1)
+        return False
 
-        return request.env["joc.lector.alumne"].sudo().search([
-            ("app_uid", "=", app_uid),
-            ("active", "=", True),
-        ], limit=1)
+    @http.route("/joc_lector/api/alumne/logout", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
+    def alumne_logout(self, **kwargs):
+        _alumne, error = self._student_or_401()
+        if error:
+            return error
+        token = getattr(self, "_active_student_token", False)
+        if not token:
+            return self._error("student_token_required", "Cal una sessió d'alumnat activa.", status=401)
+        token.sudo().write({"active": False})
+        return self._json({"ok": True})
 
     def _student_or_401(self):
         alumne = self._student_from_auth()
         if not alumne:
-            return None, self._error("unauthorized", "Token, app_uid o codi_alumne invàlid.", status=401)
+            return None, self._error("unauthorized", "Token invàlid o caducat.", status=401)
         return alumne, None
 
     def _serialize_centre(self, centre):
@@ -1207,13 +1208,12 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             if alumne_any and not alumne_any.active and alumne_any.passaport_exported_to_id:
                 return self._error(
                     "passport_exported",
-                    "Este passaport ja s'ha exportat a l'usuari %s. Entra amb el codi nou."
-                    % alumne_any.passaport_exported_to_id.codi_alumne,
+                    "Este passaport ja no està actiu. Demana al centre les credencials vigents.",
                     status=410,
                 )
             alumne = alumne_any if alumne_any and alumne_any.active else False
             if not alumne:
-                return self._error("student_not_found", "No s'ha trobat cap alumne amb eixe codi.", status=404)
+                return self._error("invalid_credentials", "Les credencials no són vàlides.", status=401)
 
             if classe:
                 matricula = Matricula.search([
@@ -1222,14 +1222,14 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                     ("state", "=", "active"),
                 ], limit=1)
                 if not matricula:
-                    return self._error("student_not_in_class", "El codi d'alumne no pertany a esta classe.", status=404)
+                    return self._error("invalid_credentials", "Les credencials no són vàlides.", status=401)
             else:
                 matricula = Matricula.search([
                     ("alumne_id", "=", alumne.id),
                     ("state", "=", "active"),
                 ], order="date_start desc, id desc", limit=1)
                 if not matricula or not matricula.classe_id.active:
-                    return self._error("active_class_not_found", "Este alumne no té cap classe activa.", status=404)
+                    return self._error("invalid_credentials", "Les credencials no són vàlides.", status=401)
                 classe = matricula.classe_id
 
         if not alumne and app_uid:
@@ -1237,14 +1237,13 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             if alumne_any and not alumne_any.active and alumne_any.passaport_exported_to_id:
                 return self._error(
                     "passport_exported",
-                    "Este passaport ja s'ha exportat a l'usuari %s. Entra amb el codi nou."
-                    % alumne_any.passaport_exported_to_id.codi_alumne,
+                    "Este passaport ja no està actiu. Demana al centre les credencials vigents.",
                     status=410,
                 )
             alumne = alumne_any if alumne_any and alumne_any.active else False
 
         if not classe:
-            return self._error("class_not_found", "No s'ha trobat la classe.", status=404)
+            return self._error("invalid_credentials", "Les credencials no són vàlides.", status=401)
 
         if not alumne:
             alumne = Alumne.create({
@@ -1315,6 +1314,9 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             )
         results = []
         delegated_seen_ids = set()
+        evidence_upload_enabled = get_privacy_config(request.env)[
+            "evidence_upload_enabled"
+        ]
 
         for item in lectures:
             if not isinstance(item, dict):
@@ -1325,10 +1327,6 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             client_uid = self._text_or_none(self._item_get(item, ["clientUid", "client_uid"])) or False
             llibre = self._resolve_or_create_book(item, alumne=alumne)
             state = self._state_from_client(self._item_get(item, ["estat", "state"]))
-            estat_validacio_in = self._validation_from_client(
-                self._item_get(item, ["estatValidacio", "estat_validacio"]),
-                default="pendent",
-            )
 
             lectura = False
             if server_id:
@@ -1369,6 +1367,13 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                 lectura = Lectura.search(domain, limit=1)
 
             evidencia_text = self._item_get(item, ["evidencia", "evidenciaText", "evidencia_text"])
+            evidence_url = self._item_get(item, ["evidencia_url"])
+            if evidence_url and not evidence_upload_enabled:
+                return self._error(
+                    "evidence_upload_disabled",
+                    "La càrrega d'evidències està desactivada fins que hi haja un magatzem privat segur.",
+                    status=409,
+                )
 
             vals = {
                 "alumne_id": alumne.id,
@@ -1379,9 +1384,13 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                 "date_end": self._item_get(item, ["dataFi", "data_fi", "date_end"]) or False,
                 "valoracio": int(self._item_get(item, ["valoracio"], 0) or 0) or False,
                 "ressenya": self._item_get(item, ["ressenya"]) or False,
-                "evidencia_url": self._item_get(item, ["evidencia_url"]) or False,
+                # Les càrregues/URL d'evidència queden desactivades fins que hi
+                # haja un magatzem privat amb autorització per descàrrega.
+                "evidencia_url": False,
                 "evidencia_text": evidencia_text or False,
-                "visible_publicament": self._as_bool(self._item_get(item, ["visiblePublicament", "visible_publicament"], False), False),
+                # L'alumnat pot proposar una ressenya, però mai publicar-la ni
+                # aprovar la seua pròpia lectura des d'este endpoint.
+                "visible_publicament": False,
                 "client_uid": client_uid or (lectura.client_uid if lectura else False),
             }
 
@@ -1394,20 +1403,21 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                     ))
                     continue
 
-                if delegated and lectura.estat_validacio == "acceptada":
+                if lectura.estat_validacio == "acceptada":
                     results.append(self._serialize_sync_lectura(
                         lectura,
                         warning="accepted_reading_locked",
                     ))
-                    self._assistance_audit(
-                        delegated, "reading_change_denied", result="denied",
-                        target_model="joc.lector.lectura",
-                        target_record_id=lectura.id,
-                        summary_before="lectura acceptada",
-                    )
+                    if delegated:
+                        self._assistance_audit(
+                            delegated, "reading_change_denied", result="denied",
+                            target_model="joc.lector.lectura",
+                            target_record_id=lectura.id,
+                            summary_before="lectura acceptada",
+                        )
                     continue
                 if lectura.estat_validacio != "acceptada":
-                    vals["estat_validacio"] = "pendent" if delegated else estat_validacio_in
+                    vals["estat_validacio"] = "pendent"
                 before = "%s/%s" % (lectura.state, lectura.estat_validacio)
                 lectura.write(vals)
                 if delegated:
@@ -1419,7 +1429,7 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
                         summary_after="%s/%s" % (lectura.state, lectura.estat_validacio),
                     )
             else:
-                vals["estat_validacio"] = "pendent" if delegated else estat_validacio_in
+                vals["estat_validacio"] = "pendent"
                 lectura = Lectura.create(vals)
                 if delegated:
                     self._assistance_audit(
@@ -3075,13 +3085,11 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
 
         classes = self._professor_classes(profile)
         _logger.info(
-            "Teacher class snapshot url=%s professor_id=%s centre_id=%s auth=%s count=%s ids=%s",
+            "Teacher class snapshot url=%s professor_id=%s centre_id=%s count=%s",
             request.httprequest.path,
             profile.id,
             profile.centre_id.id,
-            "token:...%s" % professor_token.token_hint if professor_token else "odoo-session",
             len(classes),
-            classes.ids,
         )
         return self._json({
             "ok": True,
@@ -3618,26 +3626,17 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
 
     @http.route("/joc_lector/api/professor/classe/eliminar", type="http", auth="public", methods=["POST"], csrf=False, cors="*")
     def professor_classe_eliminar(self, **kwargs):
-        profile, professor_token, error = self._professor_profile_token_or_403()
+        profile, error = self._professor_profile_or_403()
         if error:
             return error
 
         classe, error = self._professor_class_or_error(profile)
         if error:
-            requested_id = (
-                self._param("classe_id")
-                or self._param("classeId")
-                or self._param("server_id")
-                or self._param("serverId")
-            )
             _logger.warning(
-                "Teacher class deletion url=%s professor_id=%s centre_id=%s auth=%s "
-                "requested_id=%s result=rejected",
+                "Teacher class deletion url=%s professor_id=%s centre_id=%s result=rejected",
                 request.httprequest.path,
                 profile.id,
                 profile.centre_id.id,
-                "token:...%s" % professor_token.token_hint if professor_token else "odoo-session",
-                requested_id,
             )
             return error
 
@@ -3646,10 +3645,26 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
             ("state", "=", "active"),
         ])
         if matricules:
+            affected_students = matricules.mapped("alumne_id")
             matricules.write({
                 "state": "closed",
                 "date_end": fields.Date.context_today(request.env.user),
             })
+            for student in affected_students:
+                has_other_enrolment = request.env["joc.lector.matricula"].sudo().search_count([
+                    ("alumne_id", "=", student.id),
+                    ("state", "=", "active"),
+                ])
+                if not has_other_enrolment:
+                    request.env["joc.lector.auth.token"].sudo().search([
+                        ("alumne_id", "=", student.id),
+                        ("active", "=", True),
+                    ]).write({"active": False})
+
+        request.env["joc.lector.ressenya"].sudo().search([
+            ("classe_id", "=", classe.id),
+            ("publicable", "=", True),
+        ]).action_unpublish(state="withdrawn")
 
         deleted_class_id = classe.id
         classe.sudo().write({"active": False})
@@ -3661,15 +3676,12 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         # issue GET /professor/classes when re-entering or manually refreshing.
         classes = self._professor_classes(profile)
         _logger.info(
-            "Teacher class deletion url=%s professor_id=%s centre_id=%s auth=%s "
-            "deleted_id=%s result=success remaining_count=%s remaining_ids=%s",
+            "Teacher class deletion url=%s professor_id=%s centre_id=%s "
+            "result=success remaining_count=%s",
             request.httprequest.path,
             profile.id,
             profile.centre_id.id,
-            "token:...%s" % professor_token.token_hint if professor_token else "odoo-session",
-            deleted_class_id,
             len(classes),
-            classes.ids,
         )
 
         return self._json({
@@ -3741,7 +3753,12 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
 
         lectura_id = int(self._param("lectura_id") or 0)
         decisio = (self._param("decisio") or "").strip()
-        visible_publicament = bool(self._param("visible_publicament", False))
+        visible_publicament = self._as_bool(
+            self._param("visible_publicament", False), False
+        )
+        publication_confirmed = self._as_bool(
+            self._param("publication_confirmed", False), False
+        )
         comentari = self._param("comentari")
 
         if not lectura_id or decisio not in ("acceptada", "cal_completar", "no_acceptada"):
@@ -3756,12 +3773,29 @@ h1 { margin: 1.5mm 0 1mm; font-size: 22pt; line-height: 1.05; color: #123d2a; }
         if not lectura:
             return self._error("reading_not_found", "La lectura no pertany a les teues classes.", status=404)
 
+        if visible_publicament and (
+            decisio != "acceptada" or not publication_confirmed
+        ):
+            return self._error(
+                "publication_confirmation_required",
+                "Cal confirmar la revisió d'anonimat abans de publicar.",
+                status=409,
+            )
+
         lectura.action_validar_per_professor(
             profile,
             decisio,
-            visible_publicament=visible_publicament,
+            visible_publicament=False,
             comentari=comentari,
         )
+
+        if visible_publicament:
+            review = request.env["joc.lector.ressenya"].sudo().search([
+                ("lectura_id", "=", lectura.id),
+                ("active", "=", True),
+            ], limit=1)
+            if review:
+                review.action_publish(profile)
 
         return self._json({
             "ok": True,

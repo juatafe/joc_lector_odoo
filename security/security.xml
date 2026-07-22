@@ -18,6 +18,11 @@
         <field name="users" eval="[(4, ref('base.user_admin'))]"/>
     </record>
 
+    <record id="group_joc_lector_global_statistics_reader" model="res.groups">
+        <field name="name">Joc Lector / Consulta estadístiques globals</field>
+        <field name="category_id" ref="base.module_category_education"/>
+    </record>
+
     <record id="rule_joc_lector_classe_professor" model="ir.rule">
         <field name="name">Joc Lector classe professor</field>
         <field name="model_id" ref="model_joc_lector_classe"/>
@@ -56,6 +61,27 @@
     <record id="rule_joc_lector_lectura_admin_all" model="ir.rule">
         <field name="name">Joc Lector lectura admin sistema</field>
         <field name="model_id" ref="model_joc_lector_lectura"/>
+        <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+
+    <record id="rule_joc_lector_ressenya_professor" model="ir.rule">
+        <field name="name">Joc Lector ressenya professor</field>
+        <field name="model_id" ref="model_joc_lector_ressenya"/>
+        <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_professor'))]"/>
+        <field name="domain_force">[('classe_id.professor_joc_ids.user_id','=',user.id)]</field>
+    </record>
+
+    <record id="rule_joc_lector_ressenya_admin_centre" model="ir.rule">
+        <field name="name">Joc Lector ressenya admin centre</field>
+        <field name="model_id" ref="model_joc_lector_ressenya"/>
+        <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin_centre'))]"/>
+        <field name="domain_force">[('classe_id.centre_id','in',user.joc_lector_professor_ids.centre_id.ids)]</field>
+    </record>
+
+    <record id="rule_joc_lector_ressenya_admin_all" model="ir.rule">
+        <field name="name">Joc Lector ressenya admin sistema</field>
+        <field name="model_id" ref="model_joc_lector_ressenya"/>
         <field name="groups" eval="[(4, ref('joc_lector.group_joc_lector_admin'))]"/>
         <field name="domain_force">[(1, '=', 1)]</field>
     </record>

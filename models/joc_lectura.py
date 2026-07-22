@@ -134,6 +134,17 @@ class JocLectorLectura(models.Model):
     data_validacio = fields.Datetime(string="Data validació")
     punts_generats = fields.Integer(string="Punts generats", default=0)
     client_uid = fields.Char(string="Client UID", index=True, copy=False)
+    anonymous_statistics_counted = fields.Boolean(
+        string="Comptabilitzada en estadística anònima",
+        default=False,
+        copy=False,
+        readonly=True,
+    )
+    anonymous_statistics_period = fields.Char(
+        string="Període estadístic anònim",
+        copy=False,
+        readonly=True,
+    )
 
     punts_obtinguts = fields.Integer(
         string="Punts obtinguts",
@@ -179,13 +190,94 @@ class JocLectorLectura(models.Model):
 
         records = super().create(vals_list)
         records._apply_passaport_rewards_if_needed()
+        records._add_to_anonymous_statistics_if_needed()
         return records
 
     def write(self, vals):
+        statistic_fields = {
+            "estat_validacio", "llibre_id", "active", "data_validacio", "state",
+        }
+        reconcile_statistics = bool(statistic_fields.intersection(vals)) and not self.env.context.get(
+            "skip_anonymous_statistics"
+        )
+        if reconcile_statistics:
+            self._lock_anonymous_statistics_state()
+            counted = self.filtered("anonymous_statistics_counted")
+            counted._remove_from_anonymous_statistics()
         result = super().write(vals)
         if not self.env.context.get("skip_lectura_rewards"):
             self._apply_passaport_rewards_if_needed()
+        if reconcile_statistics:
+            self._add_to_anonymous_statistics_if_needed()
         return result
+
+    def unlink(self):
+        self._lock_anonymous_statistics_state()
+        self.filtered("anonymous_statistics_counted")._remove_from_anonymous_statistics()
+        return super().unlink()
+
+    def _lock_anonymous_statistics_state(self):
+        if not self.ids:
+            return
+        self.env.cr.execute(
+            "SELECT id FROM joc_lector_lectura WHERE id IN %s FOR UPDATE",
+            [tuple(self.ids)],
+        )
+        self.invalidate_cache([
+            "anonymous_statistics_counted",
+            "anonymous_statistics_period",
+            "estat_validacio",
+            "llibre_id",
+            "centre_id",
+            "active",
+            "data_validacio",
+        ])
+
+    def _statistics_are_enabled(self):
+        self.ensure_one()
+        from ..services.privacy import get_privacy_config
+
+        return bool(
+            get_privacy_config(self.env)["anonymous_book_statistics_enabled"]
+            and self.centre_id
+            and self.centre_id.anonymous_book_statistics_enabled
+        )
+
+    def _add_to_anonymous_statistics_if_needed(self):
+        Statistic = self.env["joc.lector.anonymous.book.statistic"].sudo()
+        for reading in self:
+            if (
+                reading.anonymous_statistics_counted
+                or not reading.active
+                or reading.estat_validacio != "acceptada"
+                or reading.state != "finished"
+                or not reading._statistics_are_enabled()
+            ):
+                continue
+            period = fields.Date.to_string(
+                fields.Date.start_of(
+                    fields.Date.to_date(reading.data_validacio) or fields.Date.context_today(reading),
+                    "month",
+                )
+            )[:7]
+            Statistic.increment_for_book(reading.llibre_id, period, amount=1)
+            reading.with_context(skip_anonymous_statistics=True).write({
+                "anonymous_statistics_counted": True,
+                "anonymous_statistics_period": period,
+            })
+
+    def _remove_from_anonymous_statistics(self):
+        Statistic = self.env["joc.lector.anonymous.book.statistic"].sudo()
+        for reading in self.filtered("anonymous_statistics_counted"):
+            Statistic.increment_for_book(
+                reading.llibre_id,
+                reading.anonymous_statistics_period,
+                amount=-1,
+            )
+            reading.with_context(skip_anonymous_statistics=True).write({
+                "anonymous_statistics_counted": False,
+                "anonymous_statistics_period": False,
+            })
 
     def _get_or_create_passaport(self):
         self.ensure_one()
@@ -236,7 +328,11 @@ class JocLectorLectura(models.Model):
         vals = {
             "estat_validacio": decisio,
             "professor_validador_id": professor.id if professor else False,
-            "data_validacio": fields.Datetime.now(),
+            "data_validacio": (
+                self.data_validacio
+                if decisio == "acceptada" and estava_acceptada and self.data_validacio
+                else fields.Datetime.now()
+            ),
             "visible_publicament": bool(visible_publicament),
         }
 
@@ -290,8 +386,9 @@ class JocLectorLectura(models.Model):
             "classe_id": self.classe_id.id if self.classe_id else False,
             "text": text,
             "valoracio": self.valoracio or 5,
-            "publicable": bool(visible_publicament),
-            "aprovada": True,
+            "publicable": False,
+            "aprovada": False,
+            "publication_state": "pending" if visible_publicament else "private",
         }
 
         if ressenya:

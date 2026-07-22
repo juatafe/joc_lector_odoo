@@ -11,6 +11,7 @@
                 <field name="curs_academic"/>
                 <field name="valoracio"/>
                 <field name="publicable"/>
+                <field name="publication_state"/>
                 <field name="aprovada"/>
                 <field name="active"/>
             </tree>
@@ -34,6 +35,9 @@
                         <group>
                             <field name="valoracio"/>
                             <field name="publicable"/>
+                            <field name="publication_state" readonly="1"/>
+                            <field name="validated_by_id" readonly="1"/>
+                            <field name="publication_reviewed_at" readonly="1"/>
                             <field name="aprovada"/>
                             <field name="slug" readonly="1"/>
                             <field name="active"/>

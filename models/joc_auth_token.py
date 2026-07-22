@@ -5,6 +5,7 @@ import secrets
 from datetime import timedelta
 
 from odoo import api, fields, models
+from odoo.exceptions import AccessError
 
 
 class JocLectorAuthToken(models.Model):
@@ -59,6 +60,8 @@ class JocLectorAuthToken(models.Model):
 
     @api.model
     def create_for_alumne(self, alumne, device_name=None, days=365):
+        if not alumne or not alumne.active:
+            raise AccessError("No es poden crear sessions per a un alumne inactiu.")
         raw_token = secrets.token_urlsafe(32)
         now = fields.Datetime.now()
 
@@ -87,6 +90,10 @@ class JocLectorAuthToken(models.Model):
         ], limit=1)
 
         if not token:
+            return False, False
+
+        if not token.alumne_id.active:
+            token.sudo().write({"active": False})
             return False, False
 
         now = fields.Datetime.now()
