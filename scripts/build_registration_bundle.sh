@@ -207,7 +207,8 @@ for relative in "${required_paths[@]}"; do
   [[ -f "$bundle_dir/$relative" ]] ||
     { echo "ERROR: falta la ruta obligatòria $relative" >&2; exit 1; }
 done
-python3 - "$bundle_dir/flutter/LICENSE" "$bundle_dir/odoo/LICENSE" <<'PY'
+if [[ "$BUNDLE_KIND" == "rpi" ]]; then
+  python3 - "$bundle_dir/flutter/LICENSE" "$bundle_dir/odoo/LICENSE" <<'PY'
 import sys
 from pathlib import Path
 
@@ -226,6 +227,7 @@ if lines[1].strip() != "Version 3, 29 June 2007":
 if "This version of the GNU Lesser General Public License incorporates" not in text:
     raise SystemExit("ERROR: odoo/LICENSE no conté el text canònic esperat")
 PY
+fi
 
 for forbidden in \
   '.git' '.env' '.dart_tool' 'build' '.gradle' '.idea' '.vscode' '.github' \
