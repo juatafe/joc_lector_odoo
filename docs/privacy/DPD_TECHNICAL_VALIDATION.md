@@ -40,3 +40,37 @@ Data de preparació: 2026-07-22.
 ## Proposta de resolució
 
 Abans d’habilitar centres en producció, el DPD hauria de deixar constància de: llindar aprovat, dimensions publicables, regla de congelació, termini, persones amb rol estadístic i periodicitat de revisió. Fins aleshores, els centres continuen amb `anonymous_book_statistics_enabled=false`.
+
+## Identificació i traçabilitat de l'evidència
+
+| Element | Evidència revisada | Resultat tècnic |
+|---|---|---|
+| Configuració d'investigació | `services/privacy.py` i configuració Flutter | desactivada per defecte i dependent de doble bandera |
+| Contribució del centre | model i formulari de centre | opt-in independent, `false` per a centres nous |
+| Idempotència | `models/joc_lectura.py` | bloqueig de lectura, marcador i increment/decrement segur |
+| Magatzem agregat | `models/joc_anonymous_book_statistic.py` | sense relacions educatives ni metadades d'accés |
+| Publicació | models d'instantània i `controllers/public.py` | només mesos tancats, llindar 10 i allowlist |
+| Autorització | `security/security.xml` i proves HTTP | grup exclusiu sense herència de rols educatius |
+| Client | servicis de privacitat i logout Flutter | sessió protegida segons plataforma i purga local |
+| Proves | suites Odoo i Flutter executades el 22-07-2026 | Odoo real: 20 casos/24 proves, 0 errors; controls Flutter superats |
+
+## Criteris de validació proposats
+
+El dictamen del DPD pot considerar **apte amb condicions** el pilot únicament si, abans d'activar el primer centre, queden documentats: responsable i encarregat; base jurídica; acord de l'article 28; inventari de subencarregats; ubicació i garanties; terminis de dades, logs i backups; persones amb rol estadístic; protocol de drets i incidents; i prova de singularitat feta dins de producció sense exportar lectures individuals.
+
+Són criteris de no acceptació: habilitar estadístiques per defecte; assignar el rol global a docents o administradors generals; publicar el mes obert; reduir el llindar; afegir filtres territorials o educatius; activar investigació; o activar evidències fotogràfiques sense disseny específic.
+
+## Resultat de la validació tècnica
+
+**Resultat: favorable condicionat des del punt de vista tècnic.** Les salvaguardes descrites estan implementades i provades, però no resolen les decisions organitzatives i jurídiques enumerades. Este resultat no equival a aprovació del DPD, EIPD completa, certificació ENS ni autorització institucional.
+
+## Full de resolució del DPD
+
+| Decisió | Opció / observacions | Data i signatura |
+|---|---|---|
+| Pilot educatiu | ☐ favorable ☐ favorable amb condicions ☐ desfavorable | |
+| Recomptes globals | ☐ autoritzats ☐ ajornats ☐ no autoritzats | |
+| Llindar i dimensions | | |
+| Retenció aprovada | | |
+| Rol estadístic autoritzat a | | |
+| EIPD completa | ☐ necessària ☐ no necessària; motivació: | |

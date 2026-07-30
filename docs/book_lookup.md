@@ -55,7 +55,7 @@ import hashlib, secrets, datetime, psycopg2
 raw = secrets.token_urlsafe(32)
 h = hashlib.sha256(raw.encode()).hexdigest()
 now = datetime.datetime.now()
-conn = psycopg2.connect(host='db', dbname='<db_name>', user='odoo', password='<db_password>')
+conn = psycopg2.connect(host='db', dbname='<db_name>', user='odoo', password='<CONTRASENYA_NO_REAL>')
 cur = conn.cursor()
 cur.execute(\"\"\"INSERT INTO joc_lector_professor_auth_token
 (professor_id, token_hash, token_hint, active, date_created, date_expires, create_uid, write_uid, create_date, write_date)

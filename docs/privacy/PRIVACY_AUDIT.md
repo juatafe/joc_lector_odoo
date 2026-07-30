@@ -32,3 +32,36 @@ Data de revisió del codi: 2026-07-22. Abast: mòdul Odoo `joc_lector_odoo` i ap
 8. **Mitjana, corregida:** logout d’alumnat conservava lectures i passaport locals; ara es purguen claus de sessió.
 9. **Mitjana, parcial:** els nous slugs públics usen un valor aleatori i ja no l’ID Odoo; cal rotar de manera controlada els slugs històrics abans del pilot si n’existixen.
 10. **Corregit:** els recomptes globals tenen flag independent, opt-in del centre, comptador atòmic i instantànies mensuals tancades accessibles només amb un rol específic.
+
+## Metodologia i límits
+
+La revisió ha inclòs models, controladors, regles i grups Odoo; servicis de sessió i privacitat Flutter; DTO públic; documentació; migració i proves automatitzades. També s'ha verificat el desplegament funcional, però no s'ha inspeccionat contractualment el proveïdor, la configuració completa de PostgreSQL, els backups, SMTP, rotació de logs ni dispositius dels centres. Les conclusions sobre estos elements són pendents, no controls negatius demostrats.
+
+Escala: **crítica** permet accés, alteració o divulgació personal significativa; **alta** afecta menors o controls estructurals; **mitjana** reduïx defensa o transparència; **baixa** és millora de maduresa.
+
+## Controls comprovats
+
+| Àrea | Control actual | Estat | Evidència / seguiment |
+|---|---|---|---|
+| Minimització | accés d'alumnat sense identitat directa | implementat | models, DTO i política |
+| Autenticació | Bearer en operacions personals; hash del token | implementat | controladors i models de token |
+| Autorització | separació per centre/classe i rol estadístic exclusiu | implementat | regles, grups i proves HTTP |
+| Ressenyes | privades; publicació docent explícita | implementat | estat de publicació i accions |
+| Evidències | foto/URL desactivada | contenció implementada | no activar sense projecte específic |
+| Dispositiu | purga local en logout | implementat | tests Flutter |
+| Estadística global | opt-in, agregació, retard, llindar i allowlist | implementat | models, endpoint i proves |
+| Investigació | doble bandera desactivada | implementat | configuració i proves |
+| Retenció | política provisional | pendent | requerix decisió i automatització |
+| Proveïdors | inventari documental inicial | pendent de contractes | bloqueig administratiu |
+| Incidents i drets | procediments documentats | parcial | simular casos i assignar responsables |
+
+## Pla de tractament prioritzat
+
+1. **Abans del pilot:** completar responsable/DPD, article 28, subencarregats, transferències, retenció, backup, logs, SMTP i base jurídica.
+2. **Abans d'activar recomptes:** dictamen DPD, prova de singularitat interna, aprovació de dimensions i llindar, assignació nominal del rol i tancament mensual controlat.
+3. **Durant el pilot:** revisar accessos, revocacions, intents d'entrada, ressenyes publicades i incidències; registrar les decisions.
+4. **Abans d'escalar:** valorar EIPD completa, ENS aplicable, automatitzar retenció i fer prova de restauració i resposta a drets.
+
+## Conclusió
+
+El codi ha reduït de manera substancial els riscos immediats i separa funcionament educatiu, recomptes bibliogràfics i investigació. L'estat tècnic és compatible amb un pilot controlat **només després** de tancar els bloquejos organitzatius. No es pot declarar compliment integral ni autorització del tractament únicament amb esta auditoria.

@@ -36,3 +36,34 @@ La resposta destinatària no conté textos, trajectòries, identitats, clau bibl
 - Backend → Open Library per metadades bibliogràfiques.
 - Odoo → SMTP configurat per correus transaccionals. El proveïdor concret no consta al repositori.
 - Navegador → URL de portada d’Open Library quan el catàleg usa eixa font.
+
+## Inventari per frontera i protecció
+
+| Origen → destinatari | Dades | Finalitat | Protecció / exclusió |
+|---|---|---|---|
+| alumnat → Flutter | codis, pseudònim, lectures i text opcional | activitat educativa | sense nom/correu; cache purgada en logout |
+| Flutter → Odoo | token, lectures, progrés i ressenyes | sincronització | HTTPS; Bearer; l'alumnat no fixa validació/publicació |
+| docent → Odoo | credencial, decisions i comentaris | revisió educativa | autorització de classe; sessió amb caducitat |
+| Odoo → web pública | ressenya aprovada i bibliografia | difusió educativa opcional | allowlist; sense persona, centre, classe o data precisa |
+| Odoo educatiu → comptador viu | bibliografia, mes i increment | agregació global opcional | opt-in; operació atòmica; sense FK educativa al comptador |
+| comptador viu → instantània | camps bibliogràfics i total | consulta estadística | mes tancat; supressió <10; sense historial |
+| instantània → rol global | allowlist de set camps | millora global | autenticació específica; sense filtres ni IDs |
+| Odoo → Open Library | consulta bibliogràfica | completar metadades | no enviar pseudònim, codi, ressenya o evidència |
+| Odoo → SMTP | correu transaccional | invitacions i avisos | proveïdor, contracte i retenció pendents |
+| infraestructura → logs/backups | trànsit i còpia de dades | seguretat/recuperació | accés, xifrat i retenció pendents de verificar |
+
+## Cicle de vida resumit
+
+| Fase | Estat de la dada | Acció de control |
+|---|---|---|
+| alta | pseudònim i codis actius | centre custodia la correspondència externa |
+| ús | lectura pseudonimitzada | permisos d'alumne i classe |
+| revisió | decisió docent | autoria i estat protegits |
+| publicació opcional | ressenya seleccionada | revisió humana i DTO mínim |
+| contribució opcional | marcador en lectura + total agregat | centre opt-in; idempotència |
+| tancament mensual | instantània ≥10 | congelació, retard i accés exclusiu |
+| baixa | accés revocat i contingut retirat | conservació/supressió segons instrucció aprovada |
+
+## Punts de confiança i riscos residuals
+
+La separació entre el centre i Joc Lector reduïx identificadors directes, però el centre pot reidentificar el pseudònim. El dispositiu, els logs i els backups poden contindre dades personals. El text lliure pot revelar identitat malgrat els avisos. Els recomptes publicables no tenen identificadors, però llibres singulars poden crear inferències contextuals. Estes fronteres justifiquen controls organitzatius, retenció i revisió del DPD a més dels controls de codi.
