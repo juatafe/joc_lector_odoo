@@ -102,7 +102,11 @@ Desenvolupament i validació externa. Aplicació gratuïta en fase prèvia a una
 
 ## 26. Relació de fitxers aportats
 
-El paquet RPI proposat conté el codi font Flutter, el mòdul Odoo complet, tots els scripts tècnics —incloses migracions, reconstrucció, proves i helpers—, manifests, dependències, configuracions sense secrets, recursos amb procedència confirmada, proves i documentació registral. Els literals sensibles de fixtures o exemples se sanejaran únicament en la còpia registral. `FILE_MANIFEST.csv`, `BUILD_INFO.txt` i `SHA256SUMS.txt` descriuran exactament el paquet definitiu. Només s’exclouen repositoris Git, secrets, cachés, compilacions, dades, logs, còpies, evidències pujades i artefactes temporals.
+El paquet RPI proposat conté el codi font Flutter, el mòdul Odoo complet, tots els scripts tècnics —incloses migracions, reconstrucció, proves i helpers—, manifests, dependències, configuracions sense secrets, recursos amb procedència confirmada, proves i documentació registral. Els literals sensibles de fixtures o exemples se sanejaran únicament en la còpia registral. `RPI_FILE_MANIFEST.csv`, `RPI_BUILD_INFO.txt` i `RPI_SHA256SUMS.txt` descriuen específicament aquest paquet.
+
+El paquet ANECA manté metadades independents (`ANECA_FILE_MANIFEST.csv`, `ANECA_BUILD_INFO.txt` i `ANECA_SHA256SUMS.txt`). Quan existixen les dues construccions, `SHA256SUMS_ALL.txt` cobreix els quatre arxius comprimits i les sis metadades específiques. Cada construcció es prepara i valida en un directori temporal i només es publica després de comprovar payload, rutes obligatòries, secrets, equivalència ZIP/TAR i hashes.
+
+Només s’exclouen repositoris Git, secrets, cachés, compilacions, dades, logs, còpies, evidències pujades, metadades de repositori no necessàries i artefactes temporals.
 
 ## Reserva
 

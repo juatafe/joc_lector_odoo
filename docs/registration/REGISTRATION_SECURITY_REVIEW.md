@@ -23,3 +23,5 @@ El directori local no versionat `odoo_server_fix_worktree/` conté fulls de càl
 ## Limitacions
 
 La detecció per patrons pot produir falsos positius i no prova l’absència absoluta de secrets o dades personals. Abans del paquet definitiu cal revisar manualment els actius gràfics, executar el `--dry-run` sobre un arbre net o confirmat i inspeccionar el manifest. Si es trobara un secret versionat, caldria retirar-lo de futures versions, avaluar l’historial i rotar-lo; no s’ha de “solucionar” només esborrant el text actual.
+
+El constructor definitiu treballa sobre snapshots dels tags, saneja exemples únicament en una còpia temporal i valida tant ZIP com TAR.GZ. Les metadades i hashes tenen prefix `RPI_` o `ANECA_` per evitar sobreescriptures; `SHA256SUMS_ALL.txt` verifica el conjunt complet.
