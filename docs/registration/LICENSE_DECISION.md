@@ -13,6 +13,8 @@ El text GPL inclòs al repositori Flutter conté, dins de les instruccions genè
 
 El manifest Odoo indica `LGPL-3` i no conté una clàusula “or later”; per a la citació i documentació de la congelació s’identifica prudentment com LGPL-3.0-only.
 
+El repositori Odoo incorpora en `LICENSE` el text canònic complet de la GNU Lesser General Public License versió 3, obtingut de la còpia local del sistema `/usr/share/common-licenses/LGPL-3`. La presència del text oficial no modifica la decisió `LGPL-3.0-only` ni afig una clàusula pròpia “or later”.
+
 No s’ha identificat una incompatibilitat efectiva entre aquestes llicències en l’esquema separat. Les dependències i recursos de tercers continuen sotmesos a les seues pròpies llicències.
 
 ## Citació

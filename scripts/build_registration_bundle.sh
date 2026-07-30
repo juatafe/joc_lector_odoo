@@ -181,6 +181,7 @@ required_rpi=(
   "flutter/lib/main.dart" "flutter/test/widget_test.dart"
   "flutter/assets/images/escola_publica.png" "flutter/web/icons/joc_lector_icon.svg"
   "odoo/AUTHORS.md" "odoo/CITATION.cff" "odoo/README.md" "odoo/VERSION.yaml"
+  "odoo/LICENSE"
   "odoo/__manifest__.py" "odoo/controllers/api_v2.py" "odoo/models/joc_lectura.py"
   "odoo/services/privacy.py" "odoo/security/ir.model.access.csv"
   "odoo/views/joc_lector_menu.xml" "odoo/scripts/build_registration_bundle.sh"
@@ -206,6 +207,25 @@ for relative in "${required_paths[@]}"; do
   [[ -f "$bundle_dir/$relative" ]] ||
     { echo "ERROR: falta la ruta obligatòria $relative" >&2; exit 1; }
 done
+python3 - "$bundle_dir/flutter/LICENSE" "$bundle_dir/odoo/LICENSE" <<'PY'
+import sys
+from pathlib import Path
+
+flutter_license = Path(sys.argv[1])
+odoo_license = Path(sys.argv[2])
+if not flutter_license.is_file():
+    raise SystemExit("ERROR: falta flutter/LICENSE")
+if not odoo_license.is_file():
+    raise SystemExit("ERROR: falta odoo/LICENSE")
+text = odoo_license.read_text()
+lines = text.splitlines()
+if len(lines) < 2 or lines[0].strip() != "GNU LESSER GENERAL PUBLIC LICENSE":
+    raise SystemExit("ERROR: odoo/LICENSE no s'identifica com GNU LGPL")
+if lines[1].strip() != "Version 3, 29 June 2007":
+    raise SystemExit("ERROR: odoo/LICENSE no s'identifica com LGPL versió 3")
+if "This version of the GNU Lesser General Public License incorporates" not in text:
+    raise SystemExit("ERROR: odoo/LICENSE no conté el text canònic esperat")
+PY
 
 for forbidden in \
   '.git' '.env' '.dart_tool' 'build' '.gradle' '.idea' '.vscode' '.github' \
