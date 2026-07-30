@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "Si utilitzeu Joc Lector en un treball acadèmic o professional, us agrairem que el citeu."
+title: "Joc Lector: mòdul Odoo"
+type: software
+authors:
+  - family-names: "Talens Felis"
+    given-names: "Juan Bautista"
+version: "1.0.0"
+date-released: "2026-07-30"
+license: "LGPL-3.0-only"
+repository-code: "https://github.com/juatafe/joc_lector_odoo"
+abstract: "Mòdul Odoo de Joc Lector per a centres, classes, passaports, lectures, ressenyes, punts i reptes."
